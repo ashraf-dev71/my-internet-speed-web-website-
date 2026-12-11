@@ -9,10 +9,12 @@ interface GitHubGuidePageViewProps {
 export const GitHubGuidePageView: React.FC<GitHubGuidePageViewProps> = ({ onNavigateToTab }) => {
   const [copiedSnippet, setCopiedSnippet] = useState<string | null>(null);
 
-  const copyCode = (code: string, id: string) => {
-    navigator.clipboard.writeText(code);
-    setCopiedSnippet(id);
-    setTimeout(() => setCopiedSnippet(null), 2000);
+  const copyCode = async (code: string, id: string) => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedSnippet(id);
+      setTimeout(() => setCopiedSnippet(null), 2000);
+    } catch { /* clipboard unavailable: do not claim copied */ }
   };
 
   return (

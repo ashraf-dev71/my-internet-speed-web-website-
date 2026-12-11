@@ -74,6 +74,7 @@ const TRACE_URL = 'https://speed.cloudflare.com/cdn-cgi/trace';
  */
 export class SpeedTestEngine {
   private isRunning = false;
+  private aborting = false;
   private abortController: AbortController | null = null;
   private callbacks: SpeedTestCallbacks;
   private seq = 0;
@@ -83,8 +84,16 @@ export class SpeedTestEngine {
   }
 
   public async start(options: SpeedTestOptions) {
+    if (this.isRunning && this.aborting) {
+      // Restart right after Stop: wait for the cancelled test to unwind
+      // instead of silently swallowing this start.
+      for (let i = 0; i < 250 && this.isRunning; i++) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    }
     if (this.isRunning) return;
     this.isRunning = true;
+    this.aborting = false;
     this.abortController = new AbortController();
     const signal = this.abortController.signal;
     const cfg = MODE_CONFIG[options.mode];
@@ -94,11 +103,12 @@ export class SpeedTestEngine {
       bytesDownloaded: 0, bytesUploaded: 0, progress: 0,
       packetLoss: 0, loadedPing: null, colo: '',
     };
-    const emit = () => this.callbacks.onMetricUpdate({ ...metrics });
+    let finished = false;
+    const emit = () => { if (!finished) this.callbacks.onMetricUpdate({ ...metrics }); };
 
     try {
       void this.fetchColo(signal).then((colo) => {
-        if (colo) { metrics.colo = colo; emit(); }
+        if (colo && !finished && !signal.aborted) { metrics.colo = colo; emit(); }
       });
 
       // 1) IDLE PING / JITTER / LOSS
@@ -197,8 +207,10 @@ export class SpeedTestEngine {
         bytesUploaded: ul.bytes,
         dataUsedMB: round1((dl.bytes + ul.bytes) / 1_000_000),
       };
+      finished = true;
       this.callbacks.onComplete(result);
     } catch (err) {
+      finished = true;
       if (signal.aborted) {
         this.callbacks.onStageChange('idle');
       } else {
@@ -208,14 +220,17 @@ export class SpeedTestEngine {
       }
     } finally {
       this.isRunning = false;
+      this.aborting = false;
       this.abortController = null;
     }
   }
 
   public abort() {
+    // Only signal cancellation. isRunning is cleared in start()'s
+    // finally once streams have actually unwound — clearing it here
+    // let a restart overlap the still-cancelling test.
+    if (this.isRunning) this.aborting = true;
     this.abortController?.abort();
-    this.isRunning = false;
-    this.callbacks.onStageChange('idle');
   }
 
   private throwIfAborted(signal: AbortSignal) {
@@ -224,25 +239,26 @@ export class SpeedTestEngine {
 
   private delay(ms: number, signal: AbortSignal): Promise<void> {
     return new Promise((resolve, reject) => {
-      const t = setTimeout(resolve, ms);
-      signal.addEventListener('abort', () => {
-        clearTimeout(t);
-        reject(new Error('Test cancelled'));
-      }, { once: true });
+      const onAbort = () => { clearTimeout(t); reject(new Error('Test cancelled')); };
+      const t = setTimeout(() => {
+        signal.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      if (signal.aborted) { clearTimeout(t); reject(new Error('Test cancelled')); return; }
+      signal.addEventListener('abort', onAbort, { once: true });
     });
   }
 
   private linkedSignal(parent: AbortSignal, timeoutMs: number): AbortSignal {
     const controller = new AbortController();
+    const onParentAbort = () => controller.abort();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     if (parent.aborted) controller.abort();
-    else {
-      parent.addEventListener('abort', () => {
-        clearTimeout(timer);
-        controller.abort();
-      }, { once: true });
-    }
-    controller.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+    else parent.addEventListener('abort', onParentAbort, { once: true });
+    controller.signal.addEventListener('abort', () => {
+      clearTimeout(timer);
+      parent.removeEventListener('abort', onParentAbort);
+    }, { once: true });
     return controller.signal;
   }
 
@@ -282,6 +298,9 @@ export class SpeedTestEngine {
     const samples: number[] = [];
     let stopped = false;
     const loop = (async () => {
+      // Let the phase actually saturate before the first loaded sample,
+      // otherwise an idle-like first probe dilutes the median.
+      await this.delay(400, parent).catch(() => undefined);
       while (!stopped && !parent.aborted) {
         const rtt = await this.probe(parent).catch(() => null);
         if (rtt !== null) {
@@ -315,6 +334,7 @@ export class SpeedTestEngine {
 
     const start = performance.now();
     let totalBytes = 0;
+    let claimedBytes = 0; // reserved against the data cap (parallel-safe)
     let loadedMedian: number | null = null;
     const samples: ByteSample[] = [{ t: 0, bytes: 0 }];
     let lastEmit = 0;
@@ -333,15 +353,21 @@ export class SpeedTestEngine {
 
     const worker = async () => {
       let chunkBytes = 1_000_000;
-      while (!phase.signal.aborted && totalBytes < cfg.downloadCapBytes) {
+      let failures = 0;
+      while (!phase.signal.aborted && claimedBytes < cfg.downloadCapBytes) {
+        // Reserve this request against the cap before fetching so
+        // parallel workers cannot overshoot it together.
+        const want = Math.min(chunkBytes, cfg.downloadCapBytes - claimedBytes);
+        if (want <= 0) return;
+        claimedBytes += want;
         const reqStart = performance.now();
         let received = 0;
         try {
-          const res = await fetch(`${DOWN_URL}?bytes=${chunkBytes}`, {
+          const res = await fetch(`${DOWN_URL}?bytes=${want}`, {
             cache: 'no-store',
             signal: phase.signal,
           });
-          if (!res.ok || !res.body) return;
+          if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
           const reader = res.body.getReader();
           for (;;) {
             const { done, value } = await reader.read();
@@ -357,8 +383,16 @@ export class SpeedTestEngine {
             }
           }
         } catch {
-          return; // deadline/cancel/failure: counted bytes are real
+          // Release the unreceived reservation. Deadline/cancel ends the
+          // worker; a transient failure retries (bounded) instead of
+          // silently dropping a stream and under-measuring.
+          claimedBytes -= Math.max(0, want - received);
+          if (phase.signal.aborted || ++failures > 3) return;
+          await this.delay(250, phase.signal).catch(() => undefined);
+          continue;
         }
+        failures = 0;
+        claimedBytes -= Math.max(0, want - received);
         const dur = performance.now() - reqStart;
         if (dur < 400) chunkBytes = Math.min(25_000_000, chunkBytes * 2);
         else if (dur > 2500) chunkBytes = Math.max(100_000, Math.floor(chunkBytes / 2));
@@ -372,9 +406,12 @@ export class SpeedTestEngine {
       clearTimeout(deadline);
       parent.removeEventListener('abort', onParentAbort);
     }
+    // Capture the phase-end sample BEFORE waiting for the prober:
+    // its stop wait (in-flight probe + delay) used to inflate the
+    // measurement window and deflate the reported speed.
+    samples.push({ t: performance.now() - start, bytes: totalBytes });
     const loadedPingMedian = await prober.stop();
     this.throwIfAborted(parent);
-    samples.push({ t: performance.now() - start, bytes: totalBytes });
     return { mbps: sustainedMbps(samples, cfg.warmupMs), bytes: totalBytes, loadedPingMedian };
   }
 
@@ -390,29 +427,34 @@ export class SpeedTestEngine {
 
     const start = performance.now();
     let totalBytes = 0;
+    let claimedBytes = 0;
     let loadedMedian: number | null = null;
     const samples: ByteSample[] = [{ t: 0, bytes: 0 }];
+    let lastEmit = 0;
 
-    // Deterministic payload pattern; only server-acknowledged bytes count.
-    const payloadPool = new Uint8Array(8_000_000);
-    for (let i = 0; i < payloadPool.length; i++) {
-      payloadPool[i] = (i * 31 + (i >> 8) * 17 + 101) & 0xff;
-    }
+    const payloadPool = getPayloadPool();
 
-    const record = () => {
+    const record = (force = false) => {
       const now = performance.now();
       samples.push({ t: now - start, bytes: totalBytes });
-      onLive(rollingMbps(samples, 1500), totalBytes,
-        Math.min(1, (now - start) / cfg.uploadMs), loadedMedian);
+      // Throttle UI emits: unthrottled acks re-rendered React (and
+      // ticked audio) many times per second on fast links.
+      if (force || now - lastEmit >= 120) {
+        lastEmit = now;
+        onLive(rollingMbps(samples, 1500), totalBytes,
+          Math.min(1, (now - start) / cfg.uploadMs), loadedMedian);
+      }
     };
 
     const prober = this.startLoadedProber(parent, (med) => { loadedMedian = med; });
 
     const worker = async () => {
       let chunkBytes = 64_000;
-      while (!phase.signal.aborted && totalBytes < cfg.uploadCapBytes) {
-        const size = Math.min(chunkBytes, cfg.uploadCapBytes - totalBytes);
+      let failures = 0;
+      while (!phase.signal.aborted && claimedBytes < cfg.uploadCapBytes) {
+        const size = Math.min(chunkBytes, cfg.uploadCapBytes - claimedBytes);
         if (size <= 0) return;
+        claimedBytes += size;
         const reqStart = performance.now();
         try {
           const res = await fetch(UP_URL, {
@@ -423,10 +465,14 @@ export class SpeedTestEngine {
             signal: phase.signal,
           });
           await res.arrayBuffer().catch(() => undefined);
-          if (!res.ok) return;
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
         } catch {
-          return; // unacknowledged bytes are NOT counted
+          claimedBytes -= size; // unacknowledged bytes are NOT counted
+          if (phase.signal.aborted || ++failures > 3) return;
+          await this.delay(250, phase.signal).catch(() => undefined);
+          continue;
         }
+        failures = 0;
         totalBytes += size;
         record();
         const dur = performance.now() - reqStart;
@@ -441,6 +487,9 @@ export class SpeedTestEngine {
         // Slow-link grace: one small acknowledged chunk beats a false zero.
         const grace = new AbortController();
         const graceTimer = setTimeout(() => grace.abort(), 4000);
+        const onGraceParentAbort = () => grace.abort();
+        if (parent.aborted) grace.abort();
+        else parent.addEventListener('abort', onGraceParentAbort, { once: true });
         try {
           const size = 32_000;
           const res = await fetch(UP_URL, {
@@ -451,20 +500,39 @@ export class SpeedTestEngine {
             signal: grace.signal,
           });
           await res.arrayBuffer().catch(() => undefined);
-          if (res.ok) { totalBytes += size; record(); }
+          if (res.ok) { totalBytes += size; record(true); }
         } catch {
           // Still nothing: caller errors honestly.
         } finally {
           clearTimeout(graceTimer);
+          parent.removeEventListener('abort', onGraceParentAbort);
         }
       }
     } finally {
       clearTimeout(deadline);
       parent.removeEventListener('abort', onParentAbort);
     }
+    samples.push({ t: performance.now() - start, bytes: totalBytes });
     const loadedPingMedian = await prober.stop();
     this.throwIfAborted(parent);
-    samples.push({ t: performance.now() - start, bytes: totalBytes });
     return { mbps: sustainedMbps(samples, cfg.warmupMs), bytes: totalBytes, loadedPingMedian };
   }
+}
+
+// Deterministic payload, built once by doubling (an 8M-iteration loop
+// on every test start janked low-end phones). Incompressible enough
+// that proxies cannot shrink it; only acknowledged bytes are counted.
+let payloadPoolCache: Uint8Array | null = null;
+function getPayloadPool(): Uint8Array {
+  if (payloadPoolCache) return payloadPoolCache;
+  const pool = new Uint8Array(8_000_000);
+  for (let i = 0; i < 256; i++) pool[i] = (i * 31 + 101) & 0xff;
+  let filled = 256;
+  while (filled < pool.length) {
+    const n = Math.min(filled, pool.length - filled);
+    pool.copyWithin(filled, 0, n);
+    filled += n;
+  }
+  payloadPoolCache = pool;
+  return pool;
 }

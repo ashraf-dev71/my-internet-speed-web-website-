@@ -37,10 +37,16 @@ export function downloadResultCard(r: SpeedTestResult): void {
   ctx.fillStyle = '#22d3ee';
   ctx.font = 'bold 44px system-ui, sans-serif';
   ctx.fillText('⚡ NetPulse', 60, 90);
+  const fit = (text: string, maxWidth: number): string => {
+    if (ctx.measureText(text).width <= maxWidth) return text;
+    let t = text;
+    while (t.length > 1 && ctx.measureText(`${t}…`).width > maxWidth) t = t.slice(0, -1);
+    return `${t}…`;
+  };
   ctx.fillStyle = '#94a3b8';
   ctx.font = '26px system-ui, sans-serif';
-  ctx.fillText(r.dateStr, 60, 135);
-  if (r.isp) ctx.fillText(r.isp.slice(0, 60), 60, 175);
+  ctx.fillText(fit(r.dateStr, W - 120), 60, 135);
+  if (r.isp) ctx.fillText(fit(r.isp, W - 120), 60, 175);
 
   const stat = (x: number, label: string, value: string, color: string) => {
     ctx.fillStyle = '#94a3b8';
@@ -62,7 +68,7 @@ export function downloadResultCard(r: SpeedTestResult): void {
     extras.push(`Bufferbloat ${r.bufferbloatGrade} (+${r.bufferbloatDelta ?? 0} ms)`);
   }
   extras.push(`Grade ${r.grade}`);
-  ctx.fillText(extras.join('   •   '), 60, 480);
+  ctx.fillText(fit(extras.join('   •   '), W - 120), 60, 480);
 
   ctx.fillStyle = '#64748b';
   ctx.font = '24px system-ui, sans-serif';
@@ -73,8 +79,14 @@ export function downloadResultCard(r: SpeedTestResult): void {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `netpulse-result-${new Date(r.timestamp).toISOString().split('T')[0]}.png`;
+    const when = Number.isFinite(r.timestamp) && r.timestamp > 0
+      ? new Date(r.timestamp).toISOString().split('T')[0]
+      : 'result';
+    a.download = `netpulse-result-${when}.png`;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    // Revoking immediately can cancel the download in some browsers.
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
   }, 'image/png');
 }

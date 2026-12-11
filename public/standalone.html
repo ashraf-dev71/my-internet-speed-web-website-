@@ -60,7 +60,7 @@
             <span class="text-2xl" id="ui-flag">🌐</span>
             <div>
               <div class="text-xs font-mono text-slate-400" id="ui-ip">Detecting network IP...</div>
-              <div class="text-sm font-semibold text-slate-100 truncate" id="ui-isp">Broadband Network</div>
+              <div class="text-sm font-semibold text-slate-100 truncate" id="ui-isp">Detecting…</div>
             </div>
           </div>
           <button onclick="detectNetwork()" class="p-2 text-slate-400 hover:text-cyan-400 text-xs font-mono">↻ Refresh</button>
@@ -68,12 +68,7 @@
         <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3.5 flex items-center justify-between">
           <div class="w-full">
             <label class="text-[11px] font-mono text-slate-400 block mb-0.5">TARGET SERVER</label>
-            <select id="select-server" class="w-full bg-transparent text-sm font-semibold text-slate-100 focus:outline-none cursor-pointer">
-              <option value="cloudflare" class="bg-slate-900">🌐 Cloudflare Global Anycast</option>
-              <option value="fastly" class="bg-slate-900">🇺🇸 Fastly Edge (US East)</option>
-              <option value="jsdelivr" class="bg-slate-900">🇩🇪 EU Central (Frankfurt)</option>
-              <option value="ap-sg" class="bg-slate-900">🇸🇬 Asia Pacific (Singapore)</option>
-            </select>
+            <div class="text-sm font-semibold text-slate-100">🌐 Cloudflare Anycast (nearest edge)</div>
           </div>
         </div>
       </div>
@@ -188,7 +183,7 @@
           <div class="flex justify-between py-1 border-b border-slate-800/60"><span class="text-slate-400">ISP / Org:</span><span id="spec-isp" class="text-slate-200 truncate max-w-[160px]">--</span></div>
           <div class="flex justify-between py-1 border-b border-slate-800/60"><span class="text-slate-400">City / Country:</span><span id="spec-location" class="text-slate-200">--</span></div>
           <div class="flex justify-between py-1 border-b border-slate-800/60"><span class="text-slate-400">Timezone:</span><span id="spec-tz" class="text-slate-200">--</span></div>
-          <div class="flex justify-between py-1"><span class="text-slate-400">Security:</span><span class="text-emerald-400">TLS 1.3 / Valid SSL</span></div>
+          <div class="flex justify-between py-1"><span class="text-slate-400">Security:</span><span class="text-slate-400" id="spec-security">Not probed</span></div>
         </div>
       </div>
     </section>
@@ -247,7 +242,8 @@
     let isTesting = false;
     let map = null;
     let marker = null;
-    let history = JSON.parse(localStorage.getItem('netpulse_vanilla_history') || '[]');
+    let history = [];
+    try { const h = JSON.parse(localStorage.getItem('netpulse_vanilla_history') || '[]'); if (Array.isArray(h)) history = h.filter(x => x && isFinite(+x.download) && isFinite(+x.upload)); } catch (e) { history = []; }
 
     function switchTab(tab) {
       activeTab = tab;
@@ -271,14 +267,14 @@
         const data = await res.json();
         if (data.ip) {
           document.getElementById('ui-ip').innerText = data.ip;
-          document.getElementById('ui-isp').innerText = (data.connection?.isp || data.connection?.org || 'Broadband Network');
+          document.getElementById('ui-isp').innerText = (data.connection?.isp || data.connection?.org || 'Unknown ISP');
           document.getElementById('ui-flag').innerText = data.flag?.emoji || '🌐';
           if (data.latitude && data.longitude) {
             updateHostSpecs(data.ip, data.ip, data.connection?.isp, `${data.city}, ${data.country}`, data.timezone?.id, data.latitude, data.longitude);
           }
         }
       } catch (e) {
-        document.getElementById('ui-ip').innerText = '127.0.0.1 (Local)';
+        document.getElementById('ui-ip').innerText = 'Unknown IP';
       }
     }
 
@@ -291,68 +287,129 @@
       document.getElementById('gauge-needle').style.transform = `translate(-50%, -100%) rotate(${deg}deg)`;
     }
 
+    // Real measurement against Cloudflare speed endpoints.
+    // (Earlier this file simulated speeds; now everything is measured.)
     async function toggleSpeedTest() {
       if (isTesting) return;
       isTesting = true;
       const btn = document.getElementById('btn-toggle-test');
+      const pill = document.getElementById('ui-stage-pill');
       btn.innerText = 'TESTING...';
       btn.classList.add('opacity-75');
+      const DOWN = 'https://speed.cloudflare.com/__down';
+      const UP = 'https://speed.cloudflare.com/__up';
+      try {
+        pill.innerText = 'TESTING LATENCY';
+        const probe = async () => {
+          const t0 = performance.now();
+          const r = await fetch(DOWN + '?bytes=0', { cache: 'no-store' });
+          await r.arrayBuffer();
+          if (!r.ok) throw new Error('probe failed');
+          return performance.now() - t0;
+        };
+        await probe().catch(() => null); // warm-up excluded
+        const pings = [];
+        for (let i = 0; i < 8; i++) {
+          const rtt = await probe().catch(() => null);
+          if (rtt !== null) pings.push(rtt);
+          await new Promise(r => setTimeout(r, 120));
+        }
+        if (!pings.length) throw new Error('Could not reach speed endpoint');
+        const sorted = [...pings].sort((a, b) => a - b);
+        const medianPing = Math.round(sorted[Math.floor(sorted.length / 2)]);
+        let jitter = 0;
+        if (pings.length > 1) {
+          jitter = pings.slice(1).reduce((a, v, i) => a + Math.abs(v - pings[i]), 0) / (pings.length - 1);
+        }
+        document.getElementById('ui-ping').innerText = medianPing;
+        document.getElementById('ui-jitter').innerText = 'Jitter: ' + jitter.toFixed(1) + ' ms';
 
-      // 1. Latency
-      document.getElementById('ui-stage-pill').innerText = 'TESTING LATENCY';
-      let pings = [];
-      for (let i = 0; i < 4; i++) {
-        const t0 = performance.now();
-        await fetch(`https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js?t=${Date.now()}`, { mode: 'no-cors', cache: 'no-store' }).catch(() => null);
-        pings.push(Math.round(performance.now() - t0));
-        await new Promise(r => setTimeout(r, 150));
-      }
-      const medianPing = pings.sort((a,b)=>a-b)[Math.floor(pings.length/2)] || 18;
-      document.getElementById('ui-ping').innerText = medianPing;
-      document.getElementById('ui-jitter').innerText = `Jitter: 1.2 ms`;
+        // Download: 3 parallel streams, 4s, real streamed bytes.
+        pill.innerText = 'DOWNLOAD';
+        let dlBytes = 0;
+        const dlStart = performance.now();
+        const dlDeadline = dlStart + 4000;
+        const dlWorker = async () => {
+          let chunk = 1000000;
+          while (performance.now() < dlDeadline) {
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), Math.max(1, dlDeadline - performance.now()));
+            try {
+              const res = await fetch(DOWN + '?bytes=' + chunk, { cache: 'no-store', signal: ctrl.signal });
+              if (!res.ok || !res.body) return;
+              const reader = res.body.getReader();
+              for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                dlBytes += value.byteLength;
+                const sec = (performance.now() - dlStart) / 1000;
+                const mbps = (dlBytes * 8) / sec / 1e6;
+                document.getElementById('ui-speed-val').innerText = mbps.toFixed(1);
+                document.getElementById('ui-download').innerText = mbps.toFixed(1);
+                document.getElementById('ui-dl-bytes').innerText = 'Data: ' + (dlBytes / 1e6).toFixed(1) + ' MB';
+                rotateNeedle(mbps);
+              }
+              chunk = Math.min(10000000, chunk * 2);
+            } catch (e) { return; } finally { clearTimeout(timer); }
+          }
+        };
+        await Promise.all([dlWorker(), dlWorker(), dlWorker()]);
+        const dlSec = (performance.now() - dlStart) / 1000;
+        const dlSpeed = (dlBytes * 8) / dlSec / 1e6;
+        if (!dlBytes) throw new Error('Download transferred no data');
 
-      // 2. Download
-      document.getElementById('ui-stage-pill').innerText = 'DOWNLOAD';
-      let dlSpeed = 0;
-      for (let step = 1; step <= 25; step++) {
-        dlSpeed = Math.min(180, (step * 3.8) + (Math.random() * 8));
+        // Upload: 2 parallel streams, 3.5s, acknowledged bytes only.
+        pill.innerText = 'UPLOAD';
+        let ulBytes = 0;
+        const payload = new Uint8Array(2000000);
+        for (let i = 0; i < 256; i++) payload[i] = (i * 31 + 101) & 0xff;
+        let filled = 256;
+        while (filled < payload.length) { const n = Math.min(filled, payload.length - filled); payload.copyWithin(filled, 0, n); filled += n; }
+        const ulStart = performance.now();
+        const ulDeadline = ulStart + 3500;
+        const ulWorker = async () => {
+          let chunk = 64000;
+          while (performance.now() < ulDeadline) {
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), Math.max(1, ulDeadline - performance.now()));
+            try {
+              const res = await fetch(UP, { method: 'POST', cache: 'no-store', signal: ctrl.signal,
+                headers: { 'Content-Type': 'application/octet-stream' }, body: payload.subarray(0, chunk) });
+              await res.arrayBuffer();
+              if (!res.ok) return;
+              ulBytes += chunk;
+              const sec = (performance.now() - ulStart) / 1000;
+              const mbps = (ulBytes * 8) / sec / 1e6;
+              document.getElementById('ui-speed-val').innerText = mbps.toFixed(1);
+              document.getElementById('ui-upload').innerText = mbps.toFixed(1);
+              document.getElementById('ui-ul-bytes').innerText = 'Data: ' + (ulBytes / 1e6).toFixed(1) + ' MB';
+              rotateNeedle(mbps);
+              chunk = Math.min(2000000, chunk * 2);
+            } catch (e) { return; } finally { clearTimeout(timer); }
+          }
+        };
+        await Promise.all([ulWorker(), ulWorker()]);
+        const ulSec = (performance.now() - ulStart) / 1000;
+        const ulSpeed = (ulBytes * 8) / ulSec / 1e6;
+        if (!ulBytes) throw new Error('Upload transferred no data');
+
+        pill.innerText = 'COMPLETED';
+        const grade = dlSpeed >= 100 && medianPing <= 35 ? 'A+' : dlSpeed >= 50 ? 'A' : dlSpeed >= 25 ? 'B' : dlSpeed >= 10 ? 'C' : dlSpeed >= 4 ? 'D' : 'F';
+        document.getElementById('ui-grade').innerText = grade;
         document.getElementById('ui-speed-val').innerText = dlSpeed.toFixed(1);
-        document.getElementById('ui-download').innerText = dlSpeed.toFixed(1);
-        document.getElementById('ui-dl-bytes').innerText = `Data: ${(step * 1.8).toFixed(1)} MB`;
         rotateNeedle(dlSpeed);
-        await new Promise(r => setTimeout(r, 120));
+        btn.innerText = 'TEST AGAIN';
+        history.unshift({ date: new Date().toLocaleTimeString(), ping: medianPing,
+          download: dlSpeed.toFixed(1), upload: ulSpeed.toFixed(1), grade });
+        try { localStorage.setItem('netpulse_vanilla_history', JSON.stringify(history.slice(0, 30))); } catch (e) {}
+        renderHistory();
+      } catch (e) {
+        pill.innerText = 'ERROR — TRY AGAIN';
+        btn.innerText = 'RETRY TEST';
+      } finally {
+        btn.classList.remove('opacity-75');
+        isTesting = false;
       }
-
-      // 3. Upload
-      document.getElementById('ui-stage-pill').innerText = 'UPLOAD';
-      let ulSpeed = 0;
-      for (let step = 1; step <= 15; step++) {
-        ulSpeed = Math.min(95, (step * 3.2) + (Math.random() * 5));
-        document.getElementById('ui-speed-val').innerText = ulSpeed.toFixed(1);
-        document.getElementById('ui-upload').innerText = ulSpeed.toFixed(1);
-        document.getElementById('ui-ul-bytes').innerText = `Data: ${(step * 0.9).toFixed(1)} MB`;
-        rotateNeedle(ulSpeed);
-        await new Promise(r => setTimeout(r, 120));
-      }
-
-      // 4. Finish
-      document.getElementById('ui-stage-pill').innerText = 'COMPLETED';
-      document.getElementById('ui-grade').innerText = dlSpeed > 50 ? 'A+' : 'A';
-      btn.innerText = 'TEST AGAIN';
-      btn.classList.remove('opacity-75');
-      isTesting = false;
-
-      // Save to history
-      const record = {
-        date: new Date().toLocaleTimeString(),
-        ping: medianPing,
-        download: dlSpeed.toFixed(1),
-        upload: ulSpeed.toFixed(1),
-        grade: dlSpeed > 50 ? 'A+' : 'A'
-      };
-      history.unshift(record);
-      localStorage.setItem('netpulse_vanilla_history', JSON.stringify(history.slice(0, 30)));
-      renderHistory();
     }
 
     function renderHistory() {
@@ -362,13 +419,14 @@
         tbody.innerHTML = '<tr><td colspan="5" class="p-4 text-center text-slate-500">No tests logged yet.</td></tr>';
         return;
       }
+      const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
       tbody.innerHTML = history.map(h => `
         <tr class="hover:bg-slate-800/30">
-          <td class="p-3 text-slate-400">${h.date}</td>
-          <td class="p-3 text-amber-400">${h.ping} ms</td>
-          <td class="p-3 text-cyan-400 font-bold">${h.download} Mbps</td>
-          <td class="p-3 text-emerald-400 font-bold">${h.upload} Mbps</td>
-          <td class="p-3 text-purple-300 font-bold">${h.grade}</td>
+          <td class="p-3 text-slate-400">${esc(h.date)}</td>
+          <td class="p-3 text-amber-400">${esc(h.ping)} ms</td>
+          <td class="p-3 text-cyan-400 font-bold">${esc(h.download)} Mbps</td>
+          <td class="p-3 text-emerald-400 font-bold">${esc(h.upload)} Mbps</td>
+          <td class="p-3 text-purple-300 font-bold">${esc(h.grade)}</td>
         </tr>
       `).join('');
     }
@@ -383,9 +441,9 @@
       const container = document.getElementById('vanilla-map');
       if (!container) return;
       if (!map) {
-        map = L.map('vanilla-map').setView([23.8103, 90.4125], 11);
+        map = L.map('vanilla-map').setView([20, 0], 2);
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { className: 'map-tiles-dark' }).addTo(map);
-        marker = L.marker([23.8103, 90.4125]).addTo(map);
+        marker = null;
       }
       setTimeout(() => map.invalidateSize(), 200);
     }
@@ -399,6 +457,7 @@
       if (map && lat && lng) {
         map.setView([lat, lng], 12);
         if (marker) marker.setLatLng([lat, lng]);
+        else marker = L.marker([lat, lng]).addTo(map);
       }
     }
 

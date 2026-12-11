@@ -16,21 +16,30 @@ export const TEST_SERVER = {
   host: 'speed.cloudflare.com',
 };
 
+function timeoutSignal(ms: number): AbortSignal {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return AbortSignal.timeout(ms);
+  }
+  const c = new AbortController();
+  setTimeout(() => c.abort(), ms);
+  return c.signal;
+}
+
 export async function fetchUserNetworkInfo(): Promise<UserNetworkInfo> {
   // Try ipwho.is first (free, CORS enabled, no API key needed, high reliability)
   try {
-    const res = await fetch('https://ipwho.is/', { signal: AbortSignal.timeout(5000) });
+    const res = await fetch('https://ipwho.is/', { signal: timeoutSignal(5000) });
     if (res.ok) {
       const data = await res.json();
       if (data.success !== false && data.ip) {
         return {
           ip: data.ip || 'Unknown IP',
-          isp: data.connection?.isp || data.connection?.org || 'Standard ISP',
+          isp: data.connection?.isp || data.connection?.org || 'Unknown ISP',
           org: data.connection?.org || data.connection?.isp || '',
           as: data.connection?.asn ? `AS${data.connection.asn} (${data.connection.org || ''})` : '',
-          city: data.city || 'Unknown City',
+          city: data.city || 'Unknown',
           region: data.region || '',
-          country: data.country || 'Unknown Country',
+          country: data.country || 'Unknown',
           countryCode: data.country_code || '',
           flag: data.flag?.emoji || '🌐',
           latitude: typeof data.latitude === 'number' ? data.latitude : 0,
@@ -46,18 +55,18 @@ export async function fetchUserNetworkInfo(): Promise<UserNetworkInfo> {
 
   // Fallback 1: ipapi.co
   try {
-    const res = await fetch('https://ipapi.co/json/', { credentials: 'omit', signal: AbortSignal.timeout(4000) });
+    const res = await fetch('https://ipapi.co/json/', { credentials: 'omit', signal: timeoutSignal(4000) });
     if (res.ok) {
       const data = await res.json();
       if (data.ip) {
         return {
           ip: data.ip,
-          isp: data.org || data.asn || 'Broadband ISP',
+          isp: data.org || data.asn || 'Unknown ISP',
           org: data.org || '',
           as: data.asn || '',
-          city: data.city || 'Local Area',
+          city: data.city || 'Unknown',
           region: data.region || '',
-          country: data.country_name || 'Your Country',
+          country: data.country_name || 'Unknown',
           countryCode: data.country_code || '',
           flag: '🌐',
           latitude: Number(data.latitude) || 0,
@@ -73,21 +82,21 @@ export async function fetchUserNetworkInfo(): Promise<UserNetworkInfo> {
 
   // Fallback 2: ipify
   try {
-    const res = await fetch('https://api.ipify.org?format=json', { signal: AbortSignal.timeout(3000) });
+    const res = await fetch('https://api.ipify.org?format=json', { signal: timeoutSignal(3000) });
     if (res.ok) {
       const data = await res.json();
       if (data.ip) {
         return {
           ip: data.ip,
-          isp: 'Connected Provider',
-          org: 'Internet Service Provider',
+          isp: 'Unknown ISP',
+          org: '',
           as: '',
-          city: 'Detected Location',
+          city: 'Unknown',
           region: '',
-          country: 'Connected',
+          country: 'Unknown',
           countryCode: '',
           flag: '🌐',
-          latitude: 20,
+          latitude: 0,
           longitude: 0,
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           postal: ''
@@ -98,106 +107,127 @@ export async function fetchUserNetworkInfo(): Promise<UserNetworkInfo> {
     // Offline or blocked
   }
 
-  // Default fallback
+  // Default fallback: honest unknowns, never an invented IP/location
+  // (this used to claim 127.0.0.1 in San Francisco).
   return {
-    ip: '127.0.0.1 (Local / Protected)',
-    isp: 'Client Network Node',
-    org: 'Local Network',
+    ip: 'Unknown',
+    isp: 'Unknown ISP',
+    org: '',
     as: '',
-    city: 'Local Terminal',
+    city: 'Unknown',
     region: '',
-    country: 'Online Network',
+    country: 'Unknown',
     countryCode: '',
-    flag: '⚡',
-    latitude: 37.7749,
-    longitude: -122.4194,
+    flag: '🌐',
+    latitude: 0,
+    longitude: 0,
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     postal: ''
   };
 }
 
+const IPV4_RE = /^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/;
+const IPV6_RE = /^(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}$|^::1$|^[0-9a-fA-F]{1,4}::$|^::$/;
+const DOMAIN_RE = /^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$/;
+
 export async function lookupHost(input: string): Promise<HostLookupResult> {
-  // Clean input: remove protocol and path
   let cleaned = input.trim();
   cleaned = cleaned.replace(/^https?:\/\//i, '');
   cleaned = cleaned.replace(/\/.*$/, '');
-  cleaned = cleaned.replace(/:\d+$/, ''); // remove port
+  cleaned = cleaned.replace(/^[^@/]+@/, ''); // strip userinfo
+  // Strip port only for domain/IPv4 — the old regex ate the last
+  // hextet of IPv6 addresses (2001:db8::1 -> 2001:db8:).
+  const bracketed = cleaned.match(/^\[(.+)\](?::\d+)?$/);
+  if (bracketed) cleaned = bracketed[1];
+  else if (!cleaned.includes('::') && (cleaned.match(/:/g) || []).length <= 1) {
+    cleaned = cleaned.replace(/:\d+$/, '');
+  }
+  cleaned = cleaned.replace(/\.$/, '');
 
-  if (!cleaned) {
+  const isIpv4 = IPV4_RE.test(cleaned);
+  const isIpv6 = !isIpv4 && IPV6_RE.test(cleaned);
+  if (!cleaned || (!isIpv4 && !isIpv6 && !DOMAIN_RE.test(cleaned))) {
     throw new Error('Please enter a valid domain or IP address.');
   }
 
-  // Check if it's already an IP address
-  const isIpv4 = /^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/.test(cleaned);
   let resolvedIp = cleaned;
   const dnsRecords: string[] = [];
 
-  // If domain, resolve using Cloudflare DoH (DNS over HTTPS)
-  if (!isIpv4) {
+  if (!isIpv4 && !isIpv6) {
     try {
-      const dohRes = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(cleaned)}&type=A`, {
-        headers: { Accept: 'application/dns-json' },
-        signal: AbortSignal.timeout(4000)
-      });
+      const dohRes = await fetch(
+        `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(cleaned)}&type=A`,
+        { headers: { Accept: 'application/dns-json' }, signal: timeoutSignal(4000) }
+      );
       if (dohRes.ok) {
         const dohData = await dohRes.json();
-        if (dohData.Answer && dohData.Answer.length > 0) {
-          const aRecords = dohData.Answer.filter((ans: { type: number; data: string }) => ans.type === 1);
-          if (aRecords.length > 0) {
-            resolvedIp = aRecords[0].data;
-            aRecords.forEach((ans: { data: string }) => dnsRecords.push(ans.data));
-          }
+        const aRecords = (dohData.Answer || []).filter(
+          (ans: { type: number; data: string }) => ans.type === 1
+        );
+        if (aRecords.length > 0) {
+          resolvedIp = aRecords[0].data;
+          aRecords.forEach((ans: { data: string }) => dnsRecords.push(ans.data));
         }
       }
     } catch {
-      // DoH failed or blocked; continue to query directly with domain name
+      // DoH failed; geo lookup by domain may still work.
     }
   }
 
-  // Fetch GeoIP details using ipwho.is
   let geoData: any = null;
   try {
-    const res = await fetch(`https://ipwho.is/${encodeURIComponent(resolvedIp)}`, { signal: AbortSignal.timeout(6000) });
+    const res = await fetch(`https://ipwho.is/${encodeURIComponent(resolvedIp)}`, {
+      signal: timeoutSignal(6000),
+    });
     if (res.ok) {
-      geoData = await res.json();
+      const data = await res.json();
+      if (data && data.success !== false) geoData = data;
     }
   } catch {
-    // fallback
+    // geo unavailable: fields below stay honest unknowns
   }
 
-  // Measure latency to target
+  // Response-time probe: only reported when the probe actually
+  // succeeded (the old code timed its own failure and showed that).
   let pingMs: number | undefined;
+  let httpsReachable = false;
   try {
+    const hostForUrl = isIpv6 ? `[${cleaned}]` : cleaned;
     const start = performance.now();
-    // Use an image or head probe with random cachebuster
-    await fetch(`https://${cleaned}/favicon.ico?_cache=${Date.now()}`, {
+    await fetch(`https://${hostForUrl}/favicon.ico?_cache=${Date.now()}`, {
       mode: 'no-cors',
-      signal: AbortSignal.timeout(3000)
-    }).catch(() => null);
-    pingMs = Math.round(performance.now() - start);
+      cache: 'no-store',
+      signal: timeoutSignal(3000),
+    });
+    pingMs = Math.max(1, Math.round(performance.now() - start));
+    httpsReachable = true;
   } catch {
     pingMs = undefined;
   }
 
+  const lat = typeof geoData?.latitude === 'number' ? geoData.latitude : 0;
+  const lng = typeof geoData?.longitude === 'number' ? geoData.longitude : 0;
   return {
     query: cleaned,
     resolvedIp: geoData?.ip || resolvedIp,
     ip: geoData?.ip || resolvedIp,
-    isp: geoData?.connection?.isp || geoData?.connection?.org || 'Autonomous System',
-    org: geoData?.connection?.org || geoData?.connection?.isp || 'Hosting Provider',
-    as: geoData?.connection?.asn ? `AS${geoData.connection.asn} ${geoData.connection.org || ''}` : '',
-    city: geoData?.city || 'Geographic Node',
+    isp: geoData?.connection?.isp || geoData?.connection?.org || 'Unknown ISP',
+    org: geoData?.connection?.org || geoData?.connection?.isp || '',
+    as: geoData?.connection?.asn
+      ? `AS${geoData.connection.asn} ${geoData.connection.org || ''}`.trim()
+      : '',
+    city: geoData?.city || 'Unknown',
     region: geoData?.region || '',
-    country: geoData?.country || 'Global Node',
+    country: geoData?.country || 'Unknown',
     countryCode: geoData?.country_code || '',
     flag: geoData?.flag?.emoji || '🌐',
-    latitude: typeof geoData?.latitude === 'number' ? geoData.latitude : (isIpv4 ? 37.751 : 0),
-    longitude: typeof geoData?.longitude === 'number' ? geoData.longitude : (isIpv4 ? -122.42 : 0),
-    timezone: geoData?.timezone?.id || 'UTC',
-    postal: geoData?.postal || 'N/A',
-    dnsRecords: dnsRecords.length > 0 ? dnsRecords : [resolvedIp],
+    latitude: lat,
+    longitude: lng,
+    timezone: geoData?.timezone?.id || 'Unknown',
+    postal: geoData?.postal || '',
+    dnsRecords,
     pingMs,
-    protocol: 'HTTPS (TLS 1.3 / TCP 443)',
-    isSecure: true
+    protocol: httpsReachable ? 'HTTPS reachable (443)' : 'HTTPS not confirmed',
+    isSecure: httpsReachable,
   };
 }

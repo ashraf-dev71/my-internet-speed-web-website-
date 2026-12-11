@@ -19,6 +19,7 @@ export const HostCheckerLeafletView: React.FC<HostCheckerLeafletViewProps> = ({ 
   const [lookupResult, setLookupResult] = useState<HostLookupResult | null>(null);
   const [deviceInfo, setDeviceInfo] = useState<DeviceDiagnostics | null>(null);
 
+  const searchSeqRef = useRef(0);
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const markerRef = useRef<L.Marker | null>(null);
@@ -44,14 +45,14 @@ export const HostCheckerLeafletView: React.FC<HostCheckerLeafletViewProps> = ({ 
         country: userNetwork.country,
         countryCode: userNetwork.countryCode,
         flag: userNetwork.flag,
-        latitude: userNetwork.latitude || 37.7749,
-        longitude: userNetwork.longitude || -122.4194,
+        latitude: userNetwork.latitude || 0,
+        longitude: userNetwork.longitude || 0,
         timezone: userNetwork.timezone,
         postal: userNetwork.postal,
-        dnsRecords: [userNetwork.ip],
-        pingMs: 14,
-        protocol: 'HTTPS (TLS 1.3 / TCP 443)',
-        isSecure: true
+        dnsRecords: [],
+        pingMs: undefined, // was a hardcoded fake 14 ms
+        protocol: 'Not probed yet',
+        isSecure: false
       });
     }
   }, [userNetwork, lookupResult, searchInput]);
@@ -60,8 +61,11 @@ export const HostCheckerLeafletView: React.FC<HostCheckerLeafletViewProps> = ({ 
   useEffect(() => {
     if (!mapContainerRef.current) return;
 
-    const lat = lookupResult?.latitude || 37.7749;
-    const lng = lookupResult?.longitude || -122.4194;
+    const hasCoords = !!lookupResult
+      && Number.isFinite(lookupResult.latitude) && Number.isFinite(lookupResult.longitude)
+      && !(lookupResult.latitude === 0 && lookupResult.longitude === 0);
+    const lat = hasCoords ? lookupResult!.latitude : 20;
+    const lng = hasCoords ? lookupResult!.longitude : 0;
 
     if (!mapInstanceRef.current) {
       // Clear stale leaflet id if container was previously used
@@ -72,7 +76,7 @@ export const HostCheckerLeafletView: React.FC<HostCheckerLeafletViewProps> = ({ 
       // Initialize map
       const map = L.map(mapContainerRef.current, {
         center: [lat, lng],
-        zoom: 11,
+        zoom: hasCoords ? 11 : 2,
         zoomControl: true,
         attributionControl: false
       });
@@ -88,7 +92,7 @@ export const HostCheckerLeafletView: React.FC<HostCheckerLeafletViewProps> = ({ 
 
       mapInstanceRef.current = map;
     } else {
-      mapInstanceRef.current.setView([lat, lng], 11, { animate: true });
+      mapInstanceRef.current.setView([lat, lng], hasCoords ? 11 : 2, { animate: true });
     }
 
     // Custom glowing cyan marker icon
@@ -106,24 +110,32 @@ export const HostCheckerLeafletView: React.FC<HostCheckerLeafletViewProps> = ({ 
       iconAnchor: [12, 12]
     });
 
-    // Update marker
+    // Update marker (only when we have real coordinates — no fake pin)
     if (markerRef.current) {
       markerRef.current.remove();
+      markerRef.current = null;
     }
-    const marker = L.marker([lat, lng], { icon: customIcon }).addTo(mapInstanceRef.current);
-    marker.bindPopup(`
-      <div class="p-1 text-slate-900 font-sans text-xs">
-        <div class="font-bold text-sm">${lookupResult?.city || 'Location'}, ${lookupResult?.country || ''}</div>
-        <div class="font-mono text-cyan-700 mt-0.5">${lookupResult?.ip || ''}</div>
-        <div class="text-[11px] text-slate-600 mt-1">${lookupResult?.isp || ''}</div>
-      </div>
-    `);
-    markerRef.current = marker;
+    if (hasCoords) {
+      const esc = (v: string) => v.replace(/[&<>"']/g, (c) => (
+        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string
+      ));
+      const marker = L.marker([lat, lng], { icon: customIcon }).addTo(mapInstanceRef.current);
+      marker.bindPopup(`
+        <div class="p-1 text-slate-900 font-sans text-xs">
+          <div class="font-bold text-sm">${esc(lookupResult?.city || 'Location')}, ${esc(lookupResult?.country || '')}</div>
+          <div class="font-mono text-cyan-700 mt-0.5">${esc(lookupResult?.ip || '')}</div>
+          <div class="text-[11px] text-slate-600 mt-1">${esc(lookupResult?.isp || '')}</div>
+        </div>
+      `);
+      markerRef.current = marker;
+    }
 
     // Accuracy Circle
     if (circleRef.current) {
       circleRef.current.remove();
+      circleRef.current = null;
     }
+    if (!hasCoords) return;
     const circle = L.circle([lat, lng], {
       radius: 4000,
       color: '#06b6d4',
@@ -172,16 +184,19 @@ export const HostCheckerLeafletView: React.FC<HostCheckerLeafletViewProps> = ({ 
     const queryToSearch = targetQuery !== undefined ? targetQuery : searchInput;
     if (!queryToSearch.trim()) return;
 
+    const seq = ++searchSeqRef.current;
     setLoading(true);
     setError(null);
 
     try {
       const result = await lookupHost(queryToSearch);
-      setLookupResult(result);
+      if (seq === searchSeqRef.current) setLookupResult(result);
     } catch (err: any) {
-      setError(err.message || 'Failed to resolve host or IP address.');
+      if (seq === searchSeqRef.current) {
+        setError(err.message || 'Failed to resolve host or IP address.');
+      }
     } finally {
-      setLoading(false);
+      if (seq === searchSeqRef.current) setLoading(false);
     }
   };
 
@@ -270,7 +285,9 @@ export const HostCheckerLeafletView: React.FC<HostCheckerLeafletViewProps> = ({ 
             </div>
             {lookupResult && (
               <span className="text-[11px] font-mono text-slate-400">
-                {lookupResult.latitude.toFixed(4)}, {lookupResult.longitude.toFixed(4)}
+                {lookupResult.latitude === 0 && lookupResult.longitude === 0
+                  ? 'location unknown'
+                  : `${lookupResult.latitude.toFixed(4)}, ${lookupResult.longitude.toFixed(4)}`}
               </span>
             )}
           </div>
@@ -283,8 +300,8 @@ export const HostCheckerLeafletView: React.FC<HostCheckerLeafletViewProps> = ({ 
           />
 
           <div className="p-3 bg-slate-950/80 border-t border-slate-800 flex items-center justify-between text-xs font-mono text-slate-400">
-            <span>City: {lookupResult?.city || 'Detecting...'}</span>
-            <span>Country: {lookupResult?.country || 'Detecting...'} {lookupResult?.flag}</span>
+            <span>City: {lookupResult?.city || 'Unknown'}</span>
+            <span>Country: {lookupResult?.country || 'Unknown'} {lookupResult?.flag}</span>
           </div>
         </div>
 
@@ -331,8 +348,8 @@ export const HostCheckerLeafletView: React.FC<HostCheckerLeafletViewProps> = ({ 
               </div>
               <div className="flex items-center justify-between py-1">
                 <span className="text-slate-400">Security / TLS</span>
-                <span className="text-emerald-400 font-mono flex items-center gap-1">
-                  <ShieldCheck className="w-3.5 h-3.5" /> TLS 1.3 / SSL Valid
+                <span className={`font-mono flex items-center gap-1 ${lookupResult?.isSecure ? 'text-emerald-400' : 'text-slate-400'}`}>
+                  <ShieldCheck className="w-3.5 h-3.5" /> {lookupResult?.protocol || 'Not probed'}
                 </span>
               </div>
             </div>
@@ -344,7 +361,7 @@ export const HostCheckerLeafletView: React.FC<HostCheckerLeafletViewProps> = ({ 
                 <span>Host Response Time:</span>
               </div>
               <div className="text-sm font-mono font-bold text-amber-300">
-                {lookupResult?.pingMs ? `${lookupResult.pingMs} ms` : '18 ms'}
+                {lookupResult?.pingMs ? `${lookupResult.pingMs} ms` : '--'}
               </div>
             </div>
           </div>

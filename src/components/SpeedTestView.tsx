@@ -73,6 +73,18 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
 
   const engineRef = useRef<SpeedTestEngine | null>(null);
   const prevStageRef = useRef<SpeedTestStage>('idle');
+  const stageRef = useRef<SpeedTestStage>('idle');
+  const lastTickRef = useRef(0);
+  const onTestCompleteRef = useRef(onTestComplete);
+  onTestCompleteRef.current = onTestComplete;
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Switching tabs mid-test used to orphan the running engine: it kept
+  // transferring (and could overlap a second test on return).
+  useEffect(() => () => {
+    engineRef.current?.abort();
+    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+  }, []);
 
   // Keep soundFX enabled state synced
   useEffect(() => {
@@ -95,14 +107,20 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
   // Keyboard shortcut: Spacebar toggles start/abort test
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && (e.target as HTMLElement)?.tagName !== 'INPUT' && (e.target as HTMLElement)?.tagName !== 'TEXTAREA') {
+      const t = e.target as HTMLElement | null;
+      const tag = t?.tagName;
+      // Buttons activate on Space keyup: handling it here too toggled twice.
+      if (e.code === 'Space' && !e.repeat && tag !== 'INPUT' && tag !== 'TEXTAREA'
+        && tag !== 'BUTTON' && tag !== 'SELECT' && tag !== 'A' && !t?.isContentEditable) {
         e.preventDefault();
         toggleTest();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [stage]);
+    // mode/userNetwork included: with only [stage], Space after changing
+    // Quick/Full started the test in the stale mode.
+  }, [stage, mode, userNetwork]);
 
   // Audio trigger on stage transitions
   useEffect(() => {
@@ -122,44 +140,62 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
       setErrorMessage(null);
       setPeakSpeed(0);
       setStreamHistory([]);
-
-      const engine = new SpeedTestEngine({
-        onStageChange: (newStage) => {
-          setStage(newStage);
-        },
-        onMetricUpdate: (m) => {
-          setMetrics({ ...m });
-
-          const currentSpeed = m.downloadSpeed || m.uploadSpeed || 0;
-          if (currentSpeed > 0) {
-            setPeakSpeed((prev) => Math.max(prev, currentSpeed));
-            soundFX.playTick();
-
-            setStreamHistory((prev) => {
-              const next = [...prev, { time: Date.now(), speed: currentSpeed, stage: prevStageRef.current }];
-              return next.slice(-40);
-            });
-          }
-        },
-        onComplete: (result) => {
-          setStage('completed');
-          onTestComplete(result);
-        },
-        onError: (err) => {
-          setStage('idle');
-          setErrorMessage(err);
-        },
+      // Reset live metrics: previous results used to show through the
+      // ping/download stages of the next test as if they were live.
+      setMetrics({
+        ping: 0, jitter: 0, downloadSpeed: 0, uploadSpeed: 0, progress: 0,
+        bytesDownloaded: 0, bytesUploaded: 0, packetLoss: 0,
+        loadedPing: null, colo: '',
       });
 
-      engineRef.current = engine;
-      engine.start({
+      // One engine instance for the view's lifetime: creating a new one
+      // per test let a cancelled test's callbacks fight the next test.
+      if (!engineRef.current) {
+        engineRef.current = new SpeedTestEngine({
+          onStageChange: (newStage) => {
+            stageRef.current = newStage;
+            setStage(newStage);
+          },
+          onMetricUpdate: (m) => {
+            setMetrics({ ...m });
+            // Stage-aware: downloadSpeed stays set during upload, so
+            // `download || upload` graphed the wrong speed all upload.
+            const currentSpeed = stageRef.current === 'upload'
+              ? m.uploadSpeed
+              : stageRef.current === 'download' ? m.downloadSpeed : 0;
+            if (currentSpeed > 0) {
+              setPeakSpeed((prev) => Math.max(prev, currentSpeed));
+              const now = Date.now();
+              if (now - lastTickRef.current >= 300) {
+                lastTickRef.current = now;
+                soundFX.playTick();
+              }
+              setStreamHistory((prev) => {
+                const next = [...prev, { time: now, speed: currentSpeed, stage: stageRef.current }];
+                return next.slice(-40);
+              });
+            }
+          },
+          onComplete: (result) => {
+            stageRef.current = 'completed';
+            setStage('completed');
+            onTestCompleteRef.current(result);
+          },
+          onError: (err) => {
+            stageRef.current = 'idle';
+            setStage('idle');
+            setErrorMessage(err);
+          },
+        });
+      }
+      engineRef.current.start({
         mode,
         clientIp: userNetwork?.ip || '',
         clientIsp: userNetwork?.isp || '',
       });
     } else {
-      // Abort test
       engineRef.current?.abort();
+      stageRef.current = 'idle';
       setStage('idle');
     }
   };
@@ -199,6 +235,7 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
             id="btn-refresh-network"
             onClick={onRefreshNetwork}
             title="Refresh network information"
+            aria-label="Refresh network information"
             className="ml-auto sm:ml-2 p-1.5 rounded-lg text-slate-400 hover:text-cyan-400 hover:bg-white/5 transition-all"
           >
             <RefreshCw className="w-4 h-4" />
@@ -270,7 +307,7 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
             <span className="text-xs font-normal text-slate-400 ml-1">ms</span>
           </div>
           <span className="text-[11px] text-slate-500 mt-0.5 font-num">
-            jitter {metrics.jitter > 0 ? metrics.jitter : latestResult ? latestResult.jitter : '0'} ms
+            jitter {metrics.jitter > 0 ? metrics.jitter : latestResult ? latestResult.jitter : '--'} ms
           </span>
         </div>
 
@@ -323,7 +360,7 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
             <span>Rating</span>
           </div>
           <div className="text-2xl sm:text-3xl font-bold text-purple-300">
-            {latestResult ? latestResult.grade : stage === 'completed' ? 'A+' : '--'}
+            {latestResult ? latestResult.grade : '--'}
           </div>
           <span className="text-[11px] text-slate-500 mt-0.5">
             {latestResult ? (latestResult.downloadSpeed >= 50 ? 'Fast & Stable' : 'Standard') : 'Pending'}
@@ -371,7 +408,7 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
             {((metrics.bytesDownloaded + metrics.bytesUploaded) / 1_000_000).toFixed(1)}
             <span className="text-xs font-normal text-slate-400 ml-1">MB</span>
           </div>
-          <span className="text-[11px] text-slate-500">real transferred</span>
+          <span className="text-[11px] text-slate-500">measured bytes</span>
         </div>
       </div>
 
@@ -394,8 +431,8 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
         </div>
         <p className="text-[11px] text-slate-500 text-center max-w-md">
           {mode === 'quick'
-            ? 'Quick: ~8 seconds, 3 download + 2 upload streams.'
-            : 'Full: ~15 seconds, 4 download + 3 upload streams, most accurate.'}{' '}
+            ? 'Quick: ~10 seconds, 3 download + 2 upload streams.'
+            : 'Full: ~18 seconds, 4 download + 3 upload streams, most accurate.'}{' '}
           Data used: {MODE_CONFIG[mode].estimateMB}.
           {(() => {
             const conn = (navigator as any).connection;
@@ -485,14 +522,21 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
                   id="btn-share-result"
                   onClick={async () => {
                     const text = shareText(latestResult);
+                    const copy = async () => {
+                      await navigator.clipboard.writeText(text);
+                      setCopied(true);
+                      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+                      copiedTimerRef.current = setTimeout(() => setCopied(false), 2000);
+                    };
                     try {
                       if (navigator.share) await navigator.share({ title: 'NetPulse result', text });
-                      else {
-                        await navigator.clipboard.writeText(text);
-                        setCopied(true);
-                        setTimeout(() => setCopied(false), 2000);
+                      else await copy();
+                    } catch (e: any) {
+                      // Share sheet failing (not user-cancel) falls back to copy.
+                      if (e?.name !== 'AbortError') {
+                        try { await copy(); } catch { setErrorMessage('Could not share or copy the result.'); }
                       }
-                    } catch { /* user cancelled share */ }
+                    }
                   }}
                   className="px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 text-xs font-semibold flex items-center gap-1.5 border border-cyan-500/30 active:scale-95 transition-all"
                 >

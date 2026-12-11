@@ -13,9 +13,12 @@ export interface ByteSample {
 export type BufferbloatGrade = 'A' | 'B' | 'C' | 'D' | 'F';
 export type OverallGrade = 'A+' | 'A' | 'B' | 'C' | 'D' | 'F';
 
+const finite = (n: number) => (Number.isFinite(n) ? n : 0);
+
 export function median(values: number[]): number | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
+  const clean = values.filter((v) => Number.isFinite(v));
+  if (clean.length === 0) return null;
+  const sorted = [...clean].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 === 1
     ? sorted[mid]
@@ -24,23 +27,24 @@ export function median(values: number[]): number | null {
 
 /** Mean absolute difference between successive ping samples (ms). */
 export function jitterFromSamples(samples: number[]): number | null {
-  if (samples.length < 2) return null;
+  const clean = samples.filter((v) => Number.isFinite(v));
+  if (clean.length < 2) return null;
   let sum = 0;
-  for (let i = 1; i < samples.length; i++) {
-    sum += Math.abs(samples[i] - samples[i - 1]);
+  for (let i = 1; i < clean.length; i++) {
+    sum += Math.abs(clean[i] - clean[i - 1]);
   }
-  return sum / (samples.length - 1);
+  return sum / (clean.length - 1);
 }
 
 /** Packet-loss percentage from probe outcomes. */
 export function lossPercent(sent: number, received: number): number {
-  if (sent <= 0) return 0;
-  const lost = Math.max(0, sent - received);
+  if (!Number.isFinite(sent) || sent <= 0) return 0;
+  const lost = Math.max(0, sent - finite(received));
   return (lost / sent) * 100;
 }
 
 export function mbps(bytes: number, durationMs: number): number {
-  if (bytes <= 0 || durationMs <= 0) return 0;
+  if (!Number.isFinite(bytes) || !Number.isFinite(durationMs) || bytes <= 0 || durationMs <= 0) return 0;
   return (bytes * 8) / (durationMs / 1000) / 1_000_000;
 }
 
@@ -49,33 +53,51 @@ export function mbps(bytes: number, durationMs: number): number {
  * warm-up window (TCP slow-start / connection ramp) so the result
  * reflects steady-state speed, not ramp-up.
  */
+function cleanSamples(samples: ByteSample[]): ByteSample[] {
+  return samples
+    .filter((s) => Number.isFinite(s.t) && Number.isFinite(s.bytes))
+    .sort((a, b) => a.t - b.t);
+}
+
+/** Cumulative bytes at time t, linearly interpolated between samples. */
+function bytesAt(sorted: ByteSample[], t: number): number {
+  if (sorted.length === 0) return 0;
+  if (t <= sorted[0].t) return sorted[0].bytes;
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i].t >= t) {
+      const prev = sorted[i - 1];
+      const span = sorted[i].t - prev.t;
+      if (span <= 0) return sorted[i].bytes;
+      return prev.bytes + ((sorted[i].bytes - prev.bytes) * (t - prev.t)) / span;
+    }
+  }
+  return sorted[sorted.length - 1].bytes;
+}
+
 export function sustainedMbps(samples: ByteSample[], warmupMs: number): number {
-  if (samples.length === 0) return 0;
-  const sorted = [...samples].sort((a, b) => a.t - b.t);
+  const sorted = cleanSamples(samples);
+  if (sorted.length === 0) return 0;
+  const first = sorted[0];
   const last = sorted[sorted.length - 1];
-  // First sample at/after the warm-up boundary.
-  const start = sorted.find((s) => s.t >= warmupMs);
-  if (!start || last.t - start.t < 250) {
-    // Phase too short to trim: use the whole measured window.
-    const first = sorted[0];
+  const warm = Number.isFinite(warmupMs) ? Math.max(0, warmupMs) : 0;
+  // Too short to trim (or warm-up would leave <250 ms): whole window.
+  if (last.t - warm < 250 || last.t - first.t < 250) {
     return mbps(last.bytes - first.bytes, last.t - first.t);
   }
-  return mbps(last.bytes - start.bytes, last.t - start.t);
+  // Interpolate bytes exactly at the warm-up boundary instead of
+  // snapping to the next sample (sparse upload acks skewed this).
+  return mbps(last.bytes - bytesAt(sorted, warm), last.t - warm);
 }
 
 /** Rolling throughput over the most recent window, for the live gauge. */
 export function rollingMbps(samples: ByteSample[], windowMs: number): number {
-  if (samples.length === 0) return 0;
-  const sorted = [...samples].sort((a, b) => a.t - b.t);
+  const sorted = cleanSamples(samples);
+  if (sorted.length === 0) return 0;
   const last = sorted[sorted.length - 1];
-  const cutoff = last.t - windowMs;
-  let start = sorted[0];
-  for (const s of sorted) {
-    if (s.t <= cutoff) start = s;
-    else break;
-  }
-  if (last.t - start.t < 100) return mbps(last.bytes, last.t);
-  return mbps(last.bytes - start.bytes, last.t - start.t);
+  const win = Number.isFinite(windowMs) && windowMs > 0 ? windowMs : 1500;
+  const startT = Math.max(sorted[0].t, last.t - win);
+  if (last.t - startT < 100) return mbps(last.bytes - sorted[0].bytes, last.t - sorted[0].t);
+  return mbps(last.bytes - bytesAt(sorted, startT), last.t - startT);
 }
 
 /**
@@ -83,6 +105,7 @@ export function rollingMbps(samples: ByteSample[], windowMs: number): number {
  * Thresholds follow the widely used Waveform bufferbloat scale.
  */
 export function bufferbloatGrade(deltaMs: number): BufferbloatGrade {
+  if (!Number.isFinite(deltaMs)) return 'F';
   if (deltaMs <= 5) return 'A';
   if (deltaMs <= 15) return 'B';
   if (deltaMs <= 30) return 'C';
@@ -117,6 +140,16 @@ export function overallGrade(input: {
   bufferbloatDeltaMs: number | null;
 }): OverallGrade {
   const tiers: OverallGrade[] = ['F', 'D', 'C', 'B', 'A', 'A+'];
+  input = {
+    downloadMbps: finite(input.downloadMbps),
+    pingMs: finite(input.pingMs),
+    jitterMs: finite(input.jitterMs),
+    lossPct: finite(input.lossPct),
+    bufferbloatDeltaMs:
+      input.bufferbloatDeltaMs !== null && Number.isFinite(input.bufferbloatDeltaMs)
+        ? input.bufferbloatDeltaMs
+        : null,
+  };
   let idx: number;
   if (input.downloadMbps >= 100) idx = 5;
   else if (input.downloadMbps >= 50) idx = 4;
@@ -139,5 +172,5 @@ export function overallGrade(input: {
 }
 
 export function round1(n: number): number {
-  return Math.round(n * 10) / 10;
+  return Number.isFinite(n) ? Math.round(n * 10) / 10 : 0;
 }

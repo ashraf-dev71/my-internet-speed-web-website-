@@ -14,7 +14,7 @@
 
 - 🏎️ **Real measured speed test (v2.0)**: Download/upload are measured from actual bytes transferred to/from Cloudflare's anycast speed endpoints over parallel streams — no simulated bytes, estimated ratios, or fallback values. If measurement fails, the test says so.
 - 🎮 **Bufferbloat grading**: Ping is measured idle *and* while the link is saturated; the increase is graded A–F (Waveform scale) with a plain-language gaming/call verdict.
-- ⚡ **Quick / Full modes** with an up-front data-usage estimate and a mobile-data warning, plus actual MB used after the test.
+- ⚡ **Quick / Full modes** with an up-front data-usage estimate and a mobile-data warning, plus measured MB used after the test.
 - 📤 **Shareable results**: copy/share text or download a PNG result card; history chart compares download/upload/ping across your last tests, with vs-previous-test deltas.
 - 🌍 **Automated IP & ISP Detection**: Instant lookup of public IP, Autonomous System Number (ASN), ISP, and approximate city/country.
 - 🗺️ **Interactive Leaflet.js Host Checker**: Query any domain or IPv4/IPv6 with dark-mode OpenStreetMap interactive pin and radius visualization.
@@ -34,11 +34,11 @@
 | Server | Cloudflare anycast routes to the nearest edge; the serving colo (from `cdn-cgi/trace`) is shown. No cosmetic server picker. |
 | Overall grade | Download tier (A+ ≥100, A ≥50, B ≥25, C ≥10, D ≥4 Mbps), capped by ping (>35/60/100 ms), penalised for jitter >30 ms, loss ≥5%, bufferbloat delta >60 ms. |
 
-**Data usage:** Quick up to ~90 MB, Full up to ~370 MB on very fast links (hard caps), usually far less; actual MB used is shown after every test. Careful on metered/mobile data.
+**Data usage:** Quick up to ~90 MB, Full up to ~370 MB on very fast links (hard caps), usually far less; measured MB (acknowledged/transferred test bytes) is shown after every test. Careful on metered/mobile data.
 
 **Honest limits:** a browser test against Cloudflare's nearest edge — results vary with Wi-Fi, device, time of day and routing, and measure your path to Cloudflare, not every server. Browser ping includes HTTP overhead, so it reads higher than ICMP ping. Upload counting is conservative (acknowledged bytes only).
 
-> Earlier versions contained simulated/fallback values in the measurement path; v2.0 removed all of them. Pre-v2.0 history may not be comparable.
+> Earlier versions contained simulated/fallback values in the measurement path; v2.0 removed all of them, and v2.0.1 also replaced the standalone single-file test (which still simulated) with a real Cloudflare measurement. Pre-v2.0 history may not be comparable.
 
 ---
 

@@ -36,8 +36,10 @@ export const HistorySuggestionsView: React.FC<HistorySuggestionsViewProps> = ({
     const a = document.createElement('a');
     a.href = url;
     a.download = `speedtest-history-${new Date().toISOString().split('T')[0]}.json`;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
   };
 
   const getStatusBadge = (status: 'optimal' | 'adequate' | 'insufficient') => {
@@ -348,8 +350,8 @@ export const HistorySuggestionsView: React.FC<HistorySuggestionsViewProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/60">
-                    {history.map((item) => (
-                      <tr key={item.id} className="hover:bg-slate-800/40 transition-colors">
+                    {history.map((item, idx) => (
+                      <tr key={`${item.id}-${idx}`} className="hover:bg-slate-800/40 transition-colors">
                         <td className="py-3 px-4 text-slate-300 font-mono">
                           {item.dateStr}
                         </td>

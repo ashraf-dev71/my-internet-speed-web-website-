@@ -21,26 +21,29 @@ export const Speedometer: React.FC<SpeedometerProps> = ({
   onToggleSound,
 }) => {
   const [internalPeak, setInternalPeak] = useState(0);
+  const safeSpeed = Number.isFinite(speed) && speed > 0 ? speed : 0;
+  const safePeak = Number.isFinite(peakSpeed) && peakSpeed > 0 ? peakSpeed : 0;
 
   useEffect(() => {
     if (stage === 'idle') {
       setInternalPeak(0);
-    } else if (speed > internalPeak) {
-      setInternalPeak(speed);
+    } else if (safeSpeed > internalPeak) {
+      setInternalPeak(safeSpeed);
     }
-  }, [speed, stage, internalPeak]);
+  }, [safeSpeed, stage, internalPeak]);
 
-  const effectivePeak = peakSpeed > 0 ? peakSpeed : internalPeak;
+  const effectivePeak = safePeak > 0 ? safePeak : internalPeak;
 
   // Calculate sweep percentage (0 to 1) for 260 degrees arc
   const sweepRatio = useMemo(() => {
-    if (speed <= 0) return 0;
-    if (speed <= 10) return (speed / 10) * 0.2;
-    if (speed <= 50) return 0.2 + ((speed - 10) / 40) * 0.25;
-    if (speed <= 100) return 0.45 + ((speed - 50) / 50) * 0.22;
-    if (speed <= 250) return 0.67 + ((speed - 100) / 150) * 0.2;
-    return Math.min(1, 0.87 + ((speed - 250) / (maxScale - 250)) * 0.13);
-  }, [speed, maxScale]);
+    if (safeSpeed <= 0) return 0;
+    if (safeSpeed <= 10) return (safeSpeed / 10) * 0.2;
+    if (safeSpeed <= 50) return 0.2 + ((safeSpeed - 10) / 40) * 0.25;
+    if (safeSpeed <= 100) return 0.45 + ((safeSpeed - 50) / 50) * 0.22;
+    if (safeSpeed <= 250) return 0.67 + ((safeSpeed - 100) / 150) * 0.2;
+    const scale = Number.isFinite(maxScale) && maxScale > 250 ? maxScale : 500;
+    return Math.min(1, 0.87 + ((safeSpeed - 250) / (scale - 250)) * 0.13);
+  }, [safeSpeed, maxScale]);
 
   // Stage presentation config
   const config = useMemo(() => {
@@ -129,6 +132,7 @@ export const Speedometer: React.FC<SpeedometerProps> = ({
           id="btn-toggle-sound"
           className="absolute -top-2 right-4 z-20 p-2 rounded-full text-slate-400 hover:text-slate-200 hover:bg-white/5 transition-all"
           title={isSoundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
+          aria-label={isSoundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
         >
           {isSoundEnabled ? (
             <Volume2 className="w-4 h-4 text-cyan-400" />
@@ -280,7 +284,7 @@ export const Speedometer: React.FC<SpeedometerProps> = ({
           {/* Huge Clean Speed Number */}
           <div className="flex items-baseline justify-center tracking-tight font-extrabold text-white font-num leading-none my-1">
             <span className="text-5xl sm:text-6xl drop-shadow-sm">
-              {speed > 0 ? (speed >= 100 ? speed.toFixed(0) : speed.toFixed(1)) : '0'}
+              {safeSpeed > 0 ? (safeSpeed >= 100 ? safeSpeed.toFixed(0) : safeSpeed.toFixed(1)) : '0'}
             </span>
           </div>
 

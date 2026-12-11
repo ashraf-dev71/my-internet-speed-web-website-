@@ -71,4 +71,59 @@ check('overall grade tiers and caps', () => {
   assert.equal(overallGrade({ downloadMbps: 30, pingMs: 40, jitterMs: 5, lossPct: 0, bufferbloatDeltaMs: null }), 'B');
 });
 
-console.log(`\n${passed}/9 speedMath tests passed`);
+
+
+// --- v2.0.1 bug-fix regressions ---
+import { sanitizeHistory } from '../src/utils/history.ts';
+
+check('math NaN/Infinity guards', () => {
+  assert.equal(median([NaN, Infinity]), null);
+  assert.equal(median([10, NaN, 20]), 15);
+  assert.equal(jitterFromSamples([NaN, 10]), null);
+  assert.equal(lossPercent(10, 0), 100);
+  assert.equal(lossPercent(NaN, 5), 0);
+  assert.equal(mbps(NaN, 1000), 0);
+  assert.equal(mbps(1000, Infinity), 0);
+  assert.equal(sustainedMbps([{ t: 0, bytes: 0 }, { t: NaN, bytes: 5 }], 1000), 0);
+  assert.equal(rollingMbps([], 1500), 0);
+  assert.equal(bufferbloatGrade(NaN), 'F');
+  assert.equal(overallGrade({ downloadMbps: NaN, pingMs: NaN, jitterMs: NaN, lossPct: NaN, bufferbloatDeltaMs: NaN }), 'F');
+});
+check('sustained interpolates sparse upload acks at warm-up boundary', () => {
+  // Ack at 0.1s (0.064 MB), next ack at 3.1s (3.064 MB): steady 1 MB/s
+  // after warm-up. Snapping to the 3.1s sample used to report ~0.
+  const samples = [
+    { t: 0, bytes: 0 }, { t: 100, bytes: 64_000 },
+    { t: 3100, bytes: 3_064_000 }, { t: 4100, bytes: 4_064_000 },
+  ];
+  approx(sustainedMbps(samples, 1000), 8, 0.5);
+});
+check('rolling interpolates window start', () => {
+  const samples = [{ t: 0, bytes: 0 }, { t: 4000, bytes: 50_000_000 }];
+  // Last 1.5s of a steady 12.5 MB/s stream = 100 Mbps.
+  approx(rollingMbps(samples, 1500), 100);
+});
+check('grade boundaries', () => {
+  assert.equal(overallGrade({ downloadMbps: 100, pingMs: 35, jitterMs: 0, lossPct: 0, bufferbloatDeltaMs: 0 }), 'A+');
+  assert.equal(overallGrade({ downloadMbps: 100, pingMs: 36, jitterMs: 0, lossPct: 0, bufferbloatDeltaMs: 0 }), 'A');
+  assert.equal(overallGrade({ downloadMbps: 4, pingMs: 10, jitterMs: 0, lossPct: 0, bufferbloatDeltaMs: null }), 'D');
+  assert.equal(overallGrade({ downloadMbps: 3.9, pingMs: 10, jitterMs: 0, lossPct: 0, bufferbloatDeltaMs: null }), 'F');
+});
+check('sanitizeHistory drops corrupt entries, keeps old-format', () => {
+  const clean = sanitizeHistory([
+    null, 'junk', 42,
+    { downloadSpeed: 'fast', uploadSpeed: 10, ping: 20 },
+    { id: 'old1', timestamp: 1700000000000, dateStr: 'x', ping: 15, jitter: 2,
+      downloadSpeed: 50, uploadSpeed: 20, serverName: 'S', isp: 'I', grade: 'A' },
+    { id: 'old1', timestamp: 'bad', ping: 10, downloadSpeed: 5, uploadSpeed: 5, grade: 'Z' },
+    { ping: -1, downloadSpeed: 5, uploadSpeed: 5 },
+  ]);
+  assert.equal(clean.length, 2);
+  assert.equal(clean[0].id, 'old1');
+  assert.equal(clean[0].bufferbloatGrade, null);
+  assert.notEqual(clean[1].id, 'old1'); // duplicate id made unique
+  assert.equal(clean[1].grade, 'F');
+  assert.deepEqual(sanitizeHistory('not-array'), []);
+  assert.deepEqual(sanitizeHistory(null), []);
+});
+console.log(`\n${passed} tests passed (incl. v2.0.1 regressions)`);

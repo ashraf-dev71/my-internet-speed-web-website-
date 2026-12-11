@@ -1,7 +1,8 @@
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { Activity, Zap, Shield, Globe, Terminal } from 'lucide-react';
 import { ActiveTab, UserNetworkInfo, SpeedTestResult } from './types';
 import { fetchUserNetworkInfo } from './utils/networkUtils';
+import { sanitizeHistory } from './utils/history';
 import { SpeedTestView } from './components/SpeedTestView';
 import { HistorySuggestionsView } from './components/HistorySuggestionsView';
 // Leaflet is heavy: load the host checker only when its tab opens.
@@ -16,6 +17,33 @@ import { GitHubGuidePageView } from './components/GitHubGuidePageView';
 
 const STORAGE_KEY = 'speedtest_network_history_v1';
 
+// One crashing card must not white-screen the whole app.
+class ErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { failed: boolean }
+> {
+  declare props: { children: React.ReactNode };
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (this.state.failed) {
+      return (
+        <div className="max-w-md mx-auto mt-16 p-6 rounded-2xl bg-white/[0.03] border border-rose-500/30 text-center">
+          <p className="text-sm text-slate-200 font-semibold">Something went wrong on this page.</p>
+          <p className="text-xs text-slate-400 mt-1">Your saved history is untouched. Reload to continue.</p>
+          <button
+            onClick={() => window.location.reload()}
+            className="mt-4 px-5 py-2 rounded-full bg-cyan-500 text-slate-950 text-xs font-bold"
+          >
+            Reload NetPulse
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('speedtest');
   const [userNetwork, setUserNetwork] = useState<UserNetworkInfo | null>(null);
@@ -27,13 +55,9 @@ export default function App() {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          setHistory(parsed);
-          if (parsed.length > 0) {
-            setLatestResult(parsed[0]);
-          }
-        }
+        const clean = sanitizeHistory(JSON.parse(saved));
+        setHistory(clean);
+        if (clean.length > 0) setLatestResult(clean[0]);
       }
     } catch {
       // Ignore localStorage errors
@@ -41,10 +65,13 @@ export default function App() {
   }, []);
 
   // Fetch user network info on initial mount
+  const networkSeqRef = useRef(0);
   const loadNetworkInfo = async () => {
+    const seq = ++networkSeqRef.current;
     try {
       const info = await fetchUserNetworkInfo();
-      setUserNetwork(info);
+      // A slow earlier refresh must not overwrite a newer one.
+      if (seq === networkSeqRef.current) setUserNetwork(info);
     } catch (e) {
       console.error('Failed to detect network info:', e);
     }
@@ -71,6 +98,7 @@ export default function App() {
   // Clear history
   const handleClearHistory = () => {
     setHistory([]);
+    setLatestResult(null); // was left behind: old grade/share survived a clear
     try {
       localStorage.removeItem(STORAGE_KEY);
     } catch {
@@ -111,7 +139,7 @@ export default function App() {
           <div className="flex items-center gap-2.5">
             <div className="hidden sm:flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.04] border border-white/[0.06] text-xs text-slate-300 font-mono">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>{userNetwork ? `${userNetwork.city || userNetwork.country}` : 'Online'}</span>
+              <span>{userNetwork ? (userNetwork.city && userNetwork.city !== 'Unknown' ? userNetwork.city : userNetwork.country || 'Online') : 'Detecting…'}</span>
             </div>
 
             <TopCornerMenu 
@@ -125,6 +153,7 @@ export default function App() {
 
       {/* Main Content Area (with pb-28 bottom padding so content is never hidden behind sticky nav) */}
       <main className="flex-1 w-full max-w-5xl mx-auto py-6 sm:py-8 pb-28 sm:pb-32">
+        <ErrorBoundary key={activeTab}>
         {activeTab === 'speedtest' && (
           <div className="animate-fadeIn">
             <SpeedTestView
@@ -174,6 +203,7 @@ export default function App() {
             <GitHubGuidePageView onNavigateToTab={(tab) => setActiveTab(tab)} />
           </div>
         )}
+        </ErrorBoundary>
       </main>
 
       {/* Footer info (above sticky bottom nav) */}
