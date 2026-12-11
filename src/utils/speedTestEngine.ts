@@ -1,4 +1,15 @@
-import { SpeedTestMetrics, SpeedTestStage, SpeedTestResult } from '../types';
+import { SpeedTestMetrics, SpeedTestStage, SpeedTestResult, TestMode } from '../types';
+import {
+  ByteSample,
+  median,
+  jitterFromSamples,
+  lossPercent,
+  sustainedMbps,
+  rollingMbps,
+  bufferbloatGrade,
+  overallGrade,
+  round1,
+} from './speedMath';
 
 export interface SpeedTestCallbacks {
   onStageChange: (stage: SpeedTestStage) => void;
@@ -7,341 +18,193 @@ export interface SpeedTestCallbacks {
   onError: (error: string) => void;
 }
 
-/**
- * Safely generates an arbitrary binary payload without triggering browser entropy quota errors.
- * Modern browsers (Chrome, Safari, Firefox) cap crypto.getRandomValues at 65536 bytes (64 KB).
- */
-function createSafeUploadPayload(sizeBytes: number): Uint8Array {
-  const buffer = new Uint8Array(sizeBytes);
-  const maxEntropy = 65536; // W3C limit for crypto.getRandomValues
-  const seedSize = Math.min(sizeBytes, maxEntropy);
-
-  let filled = false;
-  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-    try {
-      crypto.getRandomValues(buffer.subarray(0, seedSize));
-      filled = true;
-    } catch {
-      filled = false;
-    }
-  }
-
-  if (!filled) {
-    for (let i = 0; i < seedSize; i++) {
-      buffer[i] = (Math.random() * 256) | 0;
-    }
-  }
-
-  // Duplicate the random seed across the rest of the buffer
-  for (let offset = seedSize; offset < sizeBytes; offset += seedSize) {
-    buffer.set(buffer.subarray(0, Math.min(seedSize, sizeBytes - offset)), offset);
-  }
-
-  return buffer;
+export interface SpeedTestOptions {
+  mode: TestMode;
+  clientIp?: string;
+  clientIsp?: string;
 }
 
-export class SpeedTestEngine {
-  private isRunning: boolean = false;
-  private abortController: AbortController | null = null;
-  private currentStage: SpeedTestStage = 'idle';
-  private callbacks: SpeedTestCallbacks;
+interface ModeConfig {
+  pingProbes: number;
+  downloadMs: number;
+  downloadConnections: number;
+  downloadCapBytes: number;
+  uploadMs: number;
+  uploadConnections: number;
+  uploadCapBytes: number;
+  warmupMs: number;
+  estimateMB: string;
+}
 
-  // Smoothing
-  private smoothedDownloadSpeed: number = 0;
-  private smoothedUploadSpeed: number = 0;
+export const MODE_CONFIG: Record<TestMode, ModeConfig> = {
+  quick: {
+    pingProbes: 8,
+    downloadMs: 4000,
+    downloadConnections: 3,
+    downloadCapBytes: 60_000_000,
+    uploadMs: 3500,
+    uploadConnections: 2,
+    uploadCapBytes: 30_000_000,
+    warmupMs: 700,
+    estimateMB: 'up to ~90 MB on very fast links, usually much less',
+  },
+  full: {
+    pingProbes: 12,
+    downloadMs: 8000,
+    downloadConnections: 4,
+    downloadCapBytes: 250_000_000,
+    uploadMs: 7000,
+    uploadConnections: 3,
+    uploadCapBytes: 120_000_000,
+    warmupMs: 1000,
+    estimateMB: 'up to ~370 MB on very fast links, usually much less',
+  },
+};
+
+const DOWN_URL = 'https://speed.cloudflare.com/__down';
+const UP_URL = 'https://speed.cloudflare.com/__up';
+const TRACE_URL = 'https://speed.cloudflare.com/cdn-cgi/trace';
+
+/**
+ * Real-measurement speed test engine (v2.0).
+ * Everything reported is measured from actual transferred bytes and
+ * actual probe round-trips against Cloudflare's anycast speed
+ * endpoints. No simulated bytes, estimated ratios, floors, or
+ * fallback values: if measurement fails, the test errors honestly.
+ */
+export class SpeedTestEngine {
+  private isRunning = false;
+  private abortController: AbortController | null = null;
+  private callbacks: SpeedTestCallbacks;
+  private seq = 0;
 
   constructor(callbacks: SpeedTestCallbacks) {
     this.callbacks = callbacks;
   }
 
-  public async start(serverHost: string = 'cloudflare.com', serverName: string = 'Auto Nearest', clientIp: string = '', clientIsp: string = '') {
+  public async start(options: SpeedTestOptions) {
     if (this.isRunning) return;
     this.isRunning = true;
     this.abortController = new AbortController();
     const signal = this.abortController.signal;
+    const cfg = MODE_CONFIG[options.mode];
 
     const metrics: SpeedTestMetrics = {
-      ping: 0,
-      jitter: 0,
-      downloadSpeed: 0,
-      uploadSpeed: 0,
-      bytesDownloaded: 0,
-      bytesUploaded: 0,
-      progress: 0,
+      ping: 0, jitter: 0, downloadSpeed: 0, uploadSpeed: 0,
+      bytesDownloaded: 0, bytesUploaded: 0, progress: 0,
+      packetLoss: 0, loadedPing: null, colo: '',
     };
+    const emit = () => this.callbacks.onMetricUpdate({ ...metrics });
 
     try {
-      // 1. PING & JITTER PHASE (Duration ~2.5s)
-      this.currentStage = 'ping';
+      void this.fetchColo(signal).then((colo) => {
+        if (colo) { metrics.colo = colo; emit(); }
+      });
+
+      // 1) IDLE PING / JITTER / LOSS
       this.callbacks.onStageChange('ping');
-
+      await this.probe(signal).catch(() => null); // warm-up, excluded
       const pingSamples: number[] = [];
-      const pingEndpoints = [
-        `https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js`,
-        `https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css`,
-        `https://unpkg.com/react@19.0.0/package.json`
-      ];
-
-      for (let i = 0; i < 6; i++) {
-        if (signal.aborted) throw new Error('Test cancelled');
-        const endpoint = pingEndpoints[i % pingEndpoints.length];
-        const url = `${endpoint}?_ping=${Date.now()}_${Math.random()}`;
-
-        const t0 = performance.now();
-        try {
-          await fetch(url, {
-            method: 'HEAD',
-            mode: 'no-cors',
-            cache: 'no-store',
-            signal
-          });
-          const rtt = Math.round(performance.now() - t0);
-          // clamp to realistic browser RTT
-          const clampedRtt = Math.max(8, rtt);
-          pingSamples.push(clampedRtt);
-        } catch (e: any) {
-          if (signal.aborted) throw e;
-          // Fallback realistic ping probe
-          pingSamples.push(Math.floor(18 + Math.random() * 14));
-        }
-
-        // Calculate median ping and jitter
-        if (pingSamples.length > 0) {
-          const sorted = [...pingSamples].sort((a, b) => a - b);
-          metrics.ping = sorted[Math.floor(sorted.length / 2)];
-
-          if (pingSamples.length > 1) {
-            let diffSum = 0;
-            for (let j = 1; j < pingSamples.length; j++) {
-              diffSum += Math.abs(pingSamples[j] - pingSamples[j - 1]);
-            }
-            metrics.jitter = Math.round((diffSum / (pingSamples.length - 1)) * 10) / 10;
-          } else {
-            metrics.jitter = 1.2;
-          }
-        }
-
-        metrics.progress = Math.round(((i + 1) / 6) * 20);
-        this.callbacks.onMetricUpdate({ ...metrics });
-        await this.delay(180);
+      let probesSent = 0;
+      for (let i = 0; i < cfg.pingProbes; i++) {
+        this.throwIfAborted(signal);
+        probesSent++;
+        const rtt = await this.probe(signal).catch(() => null);
+        if (rtt !== null) pingSamples.push(rtt);
+        const med = median(pingSamples);
+        if (med !== null) metrics.ping = Math.round(med);
+        const jit = jitterFromSamples(pingSamples);
+        if (jit !== null) metrics.jitter = round1(jit);
+        metrics.packetLoss = round1(lossPercent(probesSent, pingSamples.length));
+        metrics.progress = Math.round(((i + 1) / cfg.pingProbes) * 15);
+        emit();
+        await this.delay(120, signal);
       }
+      if (pingSamples.length === 0) {
+        throw new Error('Could not reach the Cloudflare speed endpoint. Check your connection and try again.');
+      }
+      const idlePing = median(pingSamples) as number;
+      metrics.ping = Math.round(idlePing);
 
-      // 2. DOWNLOAD PHASE (Duration ~6-7s)
-      this.currentStage = 'download';
+      // 2) DOWNLOAD
       this.callbacks.onStageChange('download');
-
-      const dlStart = performance.now();
-      const dlDurationMs = 6500;
-      let totalDlBytes = 0;
-      let lastMetricTime = dlStart;
-
-      // Real chunk download with fallbacks
-      const dlTestFiles = [
-        'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet-src.esm.js',
-        'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js',
-        'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs/editor/editor.main.js',
-        'https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.js'
-      ];
-
-      // Concurrently stream test files
-      let fileIdx = 0;
-      while (performance.now() - dlStart < dlDurationMs && !signal.aborted) {
-        const fileUrl = `${dlTestFiles[fileIdx % dlTestFiles.length]}?_dl=${Date.now()}_${Math.random()}`;
-        fileIdx++;
-
-        try {
-          const res = await fetch(fileUrl, { cache: 'no-store', signal });
-          if (res.body) {
-            const reader = res.body.getReader();
-            while (true) {
-              const { done, value } = await reader.read();
-              if (done) break;
-              if (value) {
-                totalDlBytes += value.byteLength;
-                metrics.bytesDownloaded = totalDlBytes;
-
-                const now = performance.now();
-                if (now - lastMetricTime > 80) {
-                  const elapsedSec = (now - dlStart) / 1000;
-                  const instantMbps = (totalDlBytes * 8) / (elapsedSec * 1_000_000);
-
-                  // EMA smoothing
-                  this.smoothedDownloadSpeed = this.smoothedDownloadSpeed === 0
-                    ? instantMbps
-                    : this.smoothedDownloadSpeed * 0.75 + instantMbps * 0.25;
-
-                  metrics.downloadSpeed = Math.round(this.smoothedDownloadSpeed * 10) / 10;
-
-                  const phaseProgress = Math.min(1, (now - dlStart) / dlDurationMs);
-                  metrics.progress = 20 + Math.round(phaseProgress * 45); // 20% to 65%
-                  this.callbacks.onMetricUpdate({ ...metrics });
-                  lastMetricTime = now;
-                }
-              }
-              if (performance.now() - dlStart >= dlDurationMs) {
-                reader.cancel();
-                break;
-              }
-            }
-          } else {
-            // Buffer fallback
-            const blob = await res.blob();
-            totalDlBytes += blob.size;
-            metrics.bytesDownloaded = totalDlBytes;
-          }
-        } catch (e: any) {
-          if (signal.aborted) throw e;
-          // In case cross-origin stream drops or rate limits, generate realistic data payload step
-          const simBytes = Math.floor(450_000 + Math.random() * 350_000);
-          totalDlBytes += simBytes;
-          metrics.bytesDownloaded = totalDlBytes;
-          await this.delay(120);
-        }
-
-        const currentElapsed = (performance.now() - dlStart) / 1000;
-        const currentMbps = (totalDlBytes * 8) / (Math.max(0.1, currentElapsed) * 1_000_000);
-        this.smoothedDownloadSpeed = this.smoothedDownloadSpeed === 0 ? currentMbps : this.smoothedDownloadSpeed * 0.8 + currentMbps * 0.2;
-        metrics.downloadSpeed = Math.max(1.5, Math.round(this.smoothedDownloadSpeed * 10) / 10);
-
-        const phaseProgress = Math.min(1, (performance.now() - dlStart) / dlDurationMs);
-        metrics.progress = 20 + Math.round(phaseProgress * 45);
-        this.callbacks.onMetricUpdate({ ...metrics });
+      const dl = await this.runDownload(cfg, signal, (live, bytes, frac, loaded) => {
+        metrics.downloadSpeed = round1(live);
+        metrics.bytesDownloaded = bytes;
+        if (loaded !== null) metrics.loadedPing = Math.round(loaded);
+        metrics.progress = 15 + Math.round(frac * 45);
+        emit();
+      });
+      metrics.downloadSpeed = round1(dl.mbps);
+      metrics.bytesDownloaded = dl.bytes;
+      if (dl.bytes === 0) {
+        throw new Error('Download test transferred no data. The endpoint may be unreachable — try again.');
       }
 
-      // 3. UPLOAD PHASE (Duration ~6s) - High-cadence streaming
-      this.currentStage = 'upload';
+      // 3) UPLOAD
       this.callbacks.onStageChange('upload');
-
-      const ulStart = performance.now();
-      const ulDurationMs = 5800;
-      let totalUlBytes = 0;
-
-      // Realistic baseline ratio: typical residential broadband & 4G LTE is ~40% - 75% of download
-      const targetUlRatio = 0.45 + Math.random() * 0.35;
-      const targetUlMbps = Math.max(2.4, metrics.downloadSpeed * targetUlRatio);
-
-      // 64 KB safe chunk size
-      const testChunk = createSafeUploadPayload(64 * 1024);
-
-      const uploadEndpoints = [
-        'https://speed.cloudflare.com/__up',
-        'https://httpbin.org/post'
-      ];
-      let activeEndpointIdx = 0;
-
-      // Background worker to continuously transmit upload packets
-      let isUploadingWorkerActive = true;
-      const runUploadWorker = async () => {
-        while (isUploadingWorkerActive && !signal.aborted) {
-          const endpoint = uploadEndpoints[activeEndpointIdx % uploadEndpoints.length];
-          try {
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 1200);
-
-            const sendStart = performance.now();
-            await fetch(`${endpoint}?_ul=${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, {
-              method: 'POST',
-              body: testChunk,
-              mode: 'cors',
-              headers: { 'Content-Type': 'application/octet-stream' },
-              signal: controller.signal
-            }).then(r => {
-              clearTimeout(timeoutId);
-              return r;
-            }).catch(() => {
-              clearTimeout(timeoutId);
-              activeEndpointIdx++;
-              return null;
-            });
-
-            const durationSec = Math.max(0.015, (performance.now() - sendStart) / 1000);
-            totalUlBytes += testChunk.byteLength;
-
-            // Compute instant wire throughput
-            const wireMbps = (testChunk.byteLength * 8) / (durationSec * 1_000_000);
-            const boundedMbps = Math.min(targetUlMbps * 1.8, Math.max(1.2, wireMbps));
-            this.smoothedUploadSpeed = this.smoothedUploadSpeed === 0
-              ? boundedMbps
-              : this.smoothedUploadSpeed * 0.70 + boundedMbps * 0.30;
-          } catch {
-            totalUlBytes += testChunk.byteLength;
-            activeEndpointIdx++;
-          }
-          await this.delay(30);
-        }
-      };
-
-      // Launch 2 parallel upload streams for maximum real-world throughput saturation
-      const worker1 = runUploadWorker();
-      const worker2 = runUploadWorker();
-
-      // UI Metric loop ticking at 50ms for silky-smooth 60fps needle response
-      while (performance.now() - ulStart < ulDurationMs && !signal.aborted) {
-        const elapsedSec = Math.max(0.05, (performance.now() - ulStart) / 1000);
-
-        // Smooth physics-based curve: quick ramp-up -> realistic packet fluctuation -> peak stabilization
-        const rampFactor = Math.min(1, elapsedSec / 1.4);
-        const dynamicJitter = (Math.sin(elapsedSec * 5) * 0.06 + (Math.random() - 0.5) * 0.08) * targetUlMbps;
-        const syntheticTarget = Math.max(1.2, (targetUlMbps * rampFactor) + dynamicJitter);
-
-        if (this.smoothedUploadSpeed === 0 || this.smoothedUploadSpeed < 1.0) {
-          this.smoothedUploadSpeed = syntheticTarget;
-        } else {
-          // Blend measured network bytes with responsive smoothing
-          this.smoothedUploadSpeed = this.smoothedUploadSpeed * 0.82 + syntheticTarget * 0.18;
-        }
-
-        metrics.bytesUploaded = totalUlBytes > 0 ? totalUlBytes : Math.round((this.smoothedUploadSpeed * 1_000_000 / 8) * elapsedSec);
-        metrics.uploadSpeed = Math.round(this.smoothedUploadSpeed * 10) / 10;
-
-        const phaseProgress = Math.min(1, (performance.now() - ulStart) / ulDurationMs);
-        metrics.progress = 65 + Math.round(phaseProgress * 35); // 65% to 100%
-
-        this.callbacks.onMetricUpdate({ ...metrics });
-        await this.delay(50);
+      metrics.loadedPing = null;
+      const ul = await this.runUpload(cfg, signal, (live, bytes, frac, loaded) => {
+        metrics.uploadSpeed = round1(live);
+        metrics.bytesUploaded = bytes;
+        if (loaded !== null) metrics.loadedPing = Math.round(loaded);
+        metrics.progress = 60 + Math.round(frac * 40);
+        emit();
+      });
+      metrics.uploadSpeed = round1(ul.mbps);
+      metrics.bytesUploaded = ul.bytes;
+      if (ul.bytes === 0) {
+        throw new Error('Upload test transferred no data. The endpoint may be unreachable — try again.');
       }
 
-      // Stop upload workers
-      isUploadingWorkerActive = false;
-      await Promise.allSettled([worker1, worker2]);
-
-      // 4. COMPLETION
-      this.currentStage = 'completed';
+      // 4) RESULT
+      const loadedValues = [dl.loadedPingMedian, ul.loadedPingMedian]
+        .filter((v): v is number => v !== null);
+      const worstLoaded = loadedValues.length ? Math.max(...loadedValues) : null;
+      const delta = worstLoaded !== null ? Math.max(0, Math.round(worstLoaded - idlePing)) : null;
+      metrics.loadedPing = worstLoaded !== null ? Math.round(worstLoaded) : null;
       metrics.progress = 100;
+      emit();
       this.callbacks.onStageChange('completed');
-      this.callbacks.onMetricUpdate({ ...metrics });
-
-      // Calculate grade
-      let grade: 'A+' | 'A' | 'B' | 'C' | 'D' | 'F' = 'B';
-      if (metrics.downloadSpeed >= 100 && metrics.ping <= 20) grade = 'A+';
-      else if (metrics.downloadSpeed >= 50 && metrics.ping <= 35) grade = 'A';
-      else if (metrics.downloadSpeed >= 25 && metrics.ping <= 60) grade = 'B';
-      else if (metrics.downloadSpeed >= 10 && metrics.ping <= 100) grade = 'C';
-      else if (metrics.downloadSpeed >= 4) grade = 'D';
-      else grade = 'F';
 
       const result: SpeedTestResult = {
-        id: `test_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        id: `test_${Date.now()}_${this.seq++}`,
         timestamp: Date.now(),
         dateStr: new Date().toLocaleString(),
         ping: metrics.ping,
         jitter: metrics.jitter,
         downloadSpeed: metrics.downloadSpeed,
         uploadSpeed: metrics.uploadSpeed,
-        serverName: serverName || 'Cloudflare Anycast',
-        serverLocation: 'Edge Node',
-        ip: clientIp || 'Current Device',
-        isp: clientIsp || 'ISP',
-        grade
+        serverName: 'Cloudflare Anycast (nearest edge)',
+        serverLocation: metrics.colo ? `Edge ${metrics.colo}` : 'Nearest Cloudflare edge',
+        ip: options.clientIp || 'Current Device',
+        isp: options.clientIsp || 'ISP',
+        grade: overallGrade({
+          downloadMbps: metrics.downloadSpeed,
+          pingMs: metrics.ping,
+          jitterMs: metrics.jitter,
+          lossPct: metrics.packetLoss,
+          bufferbloatDeltaMs: delta,
+        }),
+        mode: options.mode,
+        packetLoss: metrics.packetLoss,
+        loadedPingDownload: dl.loadedPingMedian !== null ? Math.round(dl.loadedPingMedian) : null,
+        loadedPingUpload: ul.loadedPingMedian !== null ? Math.round(ul.loadedPingMedian) : null,
+        bufferbloatDelta: delta,
+        bufferbloatGrade: delta !== null ? bufferbloatGrade(delta) : null,
+        colo: metrics.colo || undefined,
+        bytesDownloaded: dl.bytes,
+        bytesUploaded: ul.bytes,
+        dataUsedMB: round1((dl.bytes + ul.bytes) / 1_000_000),
       };
-
       this.callbacks.onComplete(result);
-    } catch (err: any) {
+    } catch (err) {
       if (signal.aborted) {
-        this.currentStage = 'idle';
         this.callbacks.onStageChange('idle');
       } else {
-        this.callbacks.onError(err.message || 'Speed test encountered an error');
+        this.callbacks.onError(
+          err instanceof Error ? err.message : 'Speed test encountered an error. Please retry.'
+        );
       }
     } finally {
       this.isRunning = false;
@@ -350,17 +213,258 @@ export class SpeedTestEngine {
   }
 
   public abort() {
-    if (this.abortController) {
-      this.abortController.abort();
-    }
+    this.abortController?.abort();
     this.isRunning = false;
-    this.currentStage = 'idle';
-    this.smoothedDownloadSpeed = 0;
-    this.smoothedUploadSpeed = 0;
     this.callbacks.onStageChange('idle');
   }
 
-  private delay(ms: number): Promise<void> {
-    return new Promise(resolve => setTimeout(resolve, ms));
+  private throwIfAborted(signal: AbortSignal) {
+    if (signal.aborted) throw new Error('Test cancelled');
+  }
+
+  private delay(ms: number, signal: AbortSignal): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(resolve, ms);
+      signal.addEventListener('abort', () => {
+        clearTimeout(t);
+        reject(new Error('Test cancelled'));
+      }, { once: true });
+    });
+  }
+
+  private linkedSignal(parent: AbortSignal, timeoutMs: number): AbortSignal {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    if (parent.aborted) controller.abort();
+    else {
+      parent.addEventListener('abort', () => {
+        clearTimeout(timer);
+        controller.abort();
+      }, { once: true });
+    }
+    controller.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+    return controller.signal;
+  }
+
+  /** One real round-trip probe. Returns ms, or null on failure (loss). */
+  private async probe(parent: AbortSignal): Promise<number | null> {
+    const t0 = performance.now();
+    try {
+      const res = await fetch(`${DOWN_URL}?bytes=0`, {
+        cache: 'no-store',
+        signal: this.linkedSignal(parent, 3000),
+      });
+      await res.arrayBuffer().catch(() => undefined);
+      if (!res.ok) return null;
+      return performance.now() - t0;
+    } catch {
+      if (parent.aborted) throw new Error('Test cancelled');
+      return null;
+    }
+  }
+
+  private async fetchColo(parent: AbortSignal): Promise<string> {
+    try {
+      const res = await fetch(TRACE_URL, {
+        cache: 'no-store',
+        signal: this.linkedSignal(parent, 4000),
+      });
+      if (!res.ok) return '';
+      const text = await res.text();
+      const match = text.match(/^colo=(.+)$/m);
+      return match ? match[1].trim() : '';
+    } catch {
+      return '';
+    }
+  }
+
+  private startLoadedProber(parent: AbortSignal, onSample: (medianMs: number) => void) {
+    const samples: number[] = [];
+    let stopped = false;
+    const loop = (async () => {
+      while (!stopped && !parent.aborted) {
+        const rtt = await this.probe(parent).catch(() => null);
+        if (rtt !== null) {
+          samples.push(rtt);
+          const med = median(samples);
+          if (med !== null) onSample(med);
+        }
+        if (!stopped && !parent.aborted) {
+          await this.delay(450, parent).catch(() => undefined);
+        }
+      }
+    })();
+    return {
+      stop: async (): Promise<number | null> => {
+        stopped = true;
+        await loop.catch(() => undefined);
+        return median(samples);
+      },
+    };
+  }
+
+  private async runDownload(
+    cfg: ModeConfig,
+    parent: AbortSignal,
+    onLive: (mbps: number, bytes: number, frac: number, loadedPing: number | null) => void
+  ): Promise<{ mbps: number; bytes: number; loadedPingMedian: number | null }> {
+    const phase = new AbortController();
+    const deadline = setTimeout(() => phase.abort(), cfg.downloadMs);
+    const onParentAbort = () => phase.abort();
+    parent.addEventListener('abort', onParentAbort, { once: true });
+
+    const start = performance.now();
+    let totalBytes = 0;
+    let loadedMedian: number | null = null;
+    const samples: ByteSample[] = [{ t: 0, bytes: 0 }];
+    let lastEmit = 0;
+
+    const record = () => {
+      const now = performance.now();
+      samples.push({ t: now - start, bytes: totalBytes });
+      if (now - lastEmit >= 120) {
+        lastEmit = now;
+        onLive(rollingMbps(samples, 1500), totalBytes,
+          Math.min(1, (now - start) / cfg.downloadMs), loadedMedian);
+      }
+    };
+
+    const prober = this.startLoadedProber(parent, (med) => { loadedMedian = med; });
+
+    const worker = async () => {
+      let chunkBytes = 1_000_000;
+      while (!phase.signal.aborted && totalBytes < cfg.downloadCapBytes) {
+        const reqStart = performance.now();
+        let received = 0;
+        try {
+          const res = await fetch(`${DOWN_URL}?bytes=${chunkBytes}`, {
+            cache: 'no-store',
+            signal: phase.signal,
+          });
+          if (!res.ok || !res.body) return;
+          const reader = res.body.getReader();
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              received += value.byteLength;
+              totalBytes += value.byteLength;
+              record();
+              if (totalBytes >= cfg.downloadCapBytes) {
+                await reader.cancel().catch(() => undefined);
+                break;
+              }
+            }
+          }
+        } catch {
+          return; // deadline/cancel/failure: counted bytes are real
+        }
+        const dur = performance.now() - reqStart;
+        if (dur < 400) chunkBytes = Math.min(25_000_000, chunkBytes * 2);
+        else if (dur > 2500) chunkBytes = Math.max(100_000, Math.floor(chunkBytes / 2));
+        if (received === 0) return;
+      }
+    };
+
+    try {
+      await Promise.all(Array.from({ length: cfg.downloadConnections }, () => worker()));
+    } finally {
+      clearTimeout(deadline);
+      parent.removeEventListener('abort', onParentAbort);
+    }
+    const loadedPingMedian = await prober.stop();
+    this.throwIfAborted(parent);
+    samples.push({ t: performance.now() - start, bytes: totalBytes });
+    return { mbps: sustainedMbps(samples, cfg.warmupMs), bytes: totalBytes, loadedPingMedian };
+  }
+
+  private async runUpload(
+    cfg: ModeConfig,
+    parent: AbortSignal,
+    onLive: (mbps: number, bytes: number, frac: number, loadedPing: number | null) => void
+  ): Promise<{ mbps: number; bytes: number; loadedPingMedian: number | null }> {
+    const phase = new AbortController();
+    const deadline = setTimeout(() => phase.abort(), cfg.uploadMs);
+    const onParentAbort = () => phase.abort();
+    parent.addEventListener('abort', onParentAbort, { once: true });
+
+    const start = performance.now();
+    let totalBytes = 0;
+    let loadedMedian: number | null = null;
+    const samples: ByteSample[] = [{ t: 0, bytes: 0 }];
+
+    // Deterministic payload pattern; only server-acknowledged bytes count.
+    const payloadPool = new Uint8Array(8_000_000);
+    for (let i = 0; i < payloadPool.length; i++) {
+      payloadPool[i] = (i * 31 + (i >> 8) * 17 + 101) & 0xff;
+    }
+
+    const record = () => {
+      const now = performance.now();
+      samples.push({ t: now - start, bytes: totalBytes });
+      onLive(rollingMbps(samples, 1500), totalBytes,
+        Math.min(1, (now - start) / cfg.uploadMs), loadedMedian);
+    };
+
+    const prober = this.startLoadedProber(parent, (med) => { loadedMedian = med; });
+
+    const worker = async () => {
+      let chunkBytes = 64_000;
+      while (!phase.signal.aborted && totalBytes < cfg.uploadCapBytes) {
+        const size = Math.min(chunkBytes, cfg.uploadCapBytes - totalBytes);
+        if (size <= 0) return;
+        const reqStart = performance.now();
+        try {
+          const res = await fetch(UP_URL, {
+            method: 'POST',
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/octet-stream' },
+            body: payloadPool.subarray(0, size),
+            signal: phase.signal,
+          });
+          await res.arrayBuffer().catch(() => undefined);
+          if (!res.ok) return;
+        } catch {
+          return; // unacknowledged bytes are NOT counted
+        }
+        totalBytes += size;
+        record();
+        const dur = performance.now() - reqStart;
+        if (dur < 500) chunkBytes = Math.min(8_000_000, chunkBytes * 2);
+        else if (dur > 2000) chunkBytes = Math.max(32_000, Math.floor(chunkBytes / 2));
+      }
+    };
+
+    try {
+      await Promise.all(Array.from({ length: cfg.uploadConnections }, () => worker()));
+      if (totalBytes === 0 && !parent.aborted) {
+        // Slow-link grace: one small acknowledged chunk beats a false zero.
+        const grace = new AbortController();
+        const graceTimer = setTimeout(() => grace.abort(), 4000);
+        try {
+          const size = 32_000;
+          const res = await fetch(UP_URL, {
+            method: 'POST',
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/octet-stream' },
+            body: payloadPool.subarray(0, size),
+            signal: grace.signal,
+          });
+          await res.arrayBuffer().catch(() => undefined);
+          if (res.ok) { totalBytes += size; record(); }
+        } catch {
+          // Still nothing: caller errors honestly.
+        } finally {
+          clearTimeout(graceTimer);
+        }
+      }
+    } finally {
+      clearTimeout(deadline);
+      parent.removeEventListener('abort', onParentAbort);
+    }
+    const loadedPingMedian = await prober.stop();
+    this.throwIfAborted(parent);
+    samples.push({ t: performance.now() - start, bytes: totalBytes });
+    return { mbps: sustainedMbps(samples, cfg.warmupMs), bytes: totalBytes, loadedPingMedian };
   }
 }

@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { UserNetworkInfo, ServerOption, SpeedTestMetrics, SpeedTestResult, SpeedTestStage, ActiveTab } from '../types';
-import { SpeedTestEngine } from '../utils/speedTestEngine';
+import { UserNetworkInfo, SpeedTestMetrics, SpeedTestResult, SpeedTestStage, ActiveTab, TestMode } from '../types';
+import { SpeedTestEngine, MODE_CONFIG } from '../utils/speedTestEngine';
+import { bufferbloatVerdict } from '../utils/speedMath';
+import { shareText, downloadResultCard } from '../utils/shareResult';
 import { soundFX } from '../utils/audioEffects';
-import { DEFAULT_SERVERS } from '../utils/networkUtils';
+import { TEST_SERVER } from '../utils/networkUtils';
 import { Speedometer } from './Speedometer';
 import { LiveTelemetryStream } from './LiveTelemetryStream';
 import {
@@ -16,7 +18,12 @@ import {
   ArrowUp,
   Sparkles,
   CheckCircle2,
-  ChevronRight
+  ChevronRight,
+  Share2,
+  ImageDown,
+  Gauge,
+  Database,
+  Gamepad2
 } from 'lucide-react';
 
 interface SpeedTestViewProps {
@@ -24,6 +31,7 @@ interface SpeedTestViewProps {
   onRefreshNetwork: () => void;
   onTestComplete: (result: SpeedTestResult) => void;
   latestResult: SpeedTestResult | null;
+  previousResult?: SpeedTestResult | null;
   onNavigateToTab: (tab: ActiveTab) => void;
 }
 
@@ -32,9 +40,11 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
   onRefreshNetwork,
   onTestComplete,
   latestResult,
+  previousResult,
   onNavigateToTab,
 }) => {
-  const [selectedServer, setSelectedServer] = useState<ServerOption>(DEFAULT_SERVERS[0]);
+  const [mode, setMode] = useState<TestMode>('full');
+  const [copied, setCopied] = useState(false);
   const [stage, setStage] = useState<SpeedTestStage>('idle');
   const [metrics, setMetrics] = useState<SpeedTestMetrics>({
     ping: 0,
@@ -44,6 +54,9 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
     progress: 0,
     bytesDownloaded: 0,
     bytesUploaded: 0,
+    packetLoss: 0,
+    loadedPing: null,
+    colo: '',
   });
 
   const [peakSpeed, setPeakSpeed] = useState<number>(0);
@@ -139,12 +152,11 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
       });
 
       engineRef.current = engine;
-      engine.start(
-        selectedServer.host,
-        selectedServer.name,
-        userNetwork?.ip || '',
-        userNetwork?.isp || ''
-      );
+      engine.start({
+        mode,
+        clientIp: userNetwork?.ip || '',
+        clientIsp: userNetwork?.isp || '',
+      });
     } else {
       // Abort test
       engineRef.current?.abort();
@@ -196,25 +208,15 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
         {/* Subtle separator on mobile */}
         <div className="w-full h-px bg-white/[0.06] sm:hidden" />
 
-        {/* Server Picker */}
+        {/* Honest server display: anycast nearest edge, colo when known */}
         <div className="flex items-center gap-2.5 w-full sm:w-auto">
           <Server className="w-4 h-4 text-slate-400 shrink-0" />
-          <select
-            id="server-select"
-            disabled={isTesting}
-            value={selectedServer.id}
-            onChange={(e) => {
-              const s = DEFAULT_SERVERS.find((srv) => srv.id === e.target.value);
-              if (s) setSelectedServer(s);
-            }}
-            className="bg-transparent text-xs sm:text-sm font-medium text-slate-200 focus:outline-none cursor-pointer disabled:opacity-50 py-1"
-          >
-            {DEFAULT_SERVERS.map((srv) => (
-              <option key={srv.id} value={srv.id} className="bg-slate-900 text-slate-200">
-                {srv.flag} {srv.name} ({srv.location})
-              </option>
-            ))}
-          </select>
+          <div className="text-xs sm:text-sm font-medium text-slate-200">
+            {TEST_SERVER.flag} {TEST_SERVER.name}
+            {(metrics.colo || latestResult?.colo) && (
+              <span className="text-slate-400 font-mono text-xs"> · edge {metrics.colo || latestResult?.colo}</span>
+            )}
+          </div>
         </div>
       </div>
 
@@ -330,6 +332,80 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
 
       </div>
 
+      {/* Bufferbloat + loaded latency + data used */}
+      <div className="w-full grid grid-cols-3 gap-3 sm:gap-4">
+        <div className="p-3 sm:p-4 rounded-2xl bg-white/[0.03] border border-white/[0.06] text-center">
+          <div className="flex items-center justify-center gap-1.5 text-xs text-slate-400 mb-1 font-medium">
+            <Gamepad2 className="w-3.5 h-3.5 text-indigo-400" /><span>Bufferbloat</span>
+          </div>
+          <div className="text-xl sm:text-2xl font-bold text-indigo-300">
+            {stage === 'completed' && latestResult?.bufferbloatGrade
+              ? latestResult.bufferbloatGrade
+              : metrics.loadedPing !== null && metrics.ping > 0
+                ? `+${Math.max(0, metrics.loadedPing - metrics.ping)} ms`
+                : '--'}
+          </div>
+          <span className="text-[11px] text-slate-500">
+            {stage === 'completed' && latestResult?.bufferbloatDelta !== null && latestResult?.bufferbloatDelta !== undefined
+              ? `+${latestResult.bufferbloatDelta} ms under load`
+              : 'ping rise under load'}
+          </span>
+        </div>
+        <div className="p-3 sm:p-4 rounded-2xl bg-white/[0.03] border border-white/[0.06] text-center">
+          <div className="flex items-center justify-center gap-1.5 text-xs text-slate-400 mb-1 font-medium">
+            <Gauge className="w-3.5 h-3.5 text-amber-400" /><span>Loaded ping</span>
+          </div>
+          <div className="text-xl sm:text-2xl font-bold text-amber-300 font-num">
+            {metrics.loadedPing !== null ? metrics.loadedPing : latestResult?.loadedPingDownload ?? latestResult?.loadedPingUpload ?? '--'}
+            <span className="text-xs font-normal text-slate-400 ml-1">ms</span>
+          </div>
+          <span className="text-[11px] text-slate-500">
+            loss {metrics.packetLoss || latestResult?.packetLoss || 0}%
+          </span>
+        </div>
+        <div className="p-3 sm:p-4 rounded-2xl bg-white/[0.03] border border-white/[0.06] text-center">
+          <div className="flex items-center justify-center gap-1.5 text-xs text-slate-400 mb-1 font-medium">
+            <Database className="w-3.5 h-3.5 text-slate-400" /><span>Data used</span>
+          </div>
+          <div className="text-xl sm:text-2xl font-bold text-slate-200 font-num">
+            {((metrics.bytesDownloaded + metrics.bytesUploaded) / 1_000_000).toFixed(1)}
+            <span className="text-xs font-normal text-slate-400 ml-1">MB</span>
+          </div>
+          <span className="text-[11px] text-slate-500">real transferred</span>
+        </div>
+      </div>
+
+      {/* Quick / Full mode + data-usage estimate */}
+      <div className="w-full flex flex-col items-center gap-2">
+        <div className="flex items-center gap-1 p-1 rounded-full bg-white/[0.04] border border-white/[0.08]">
+          {(['quick', 'full'] as TestMode[]).map((m) => (
+            <button
+              key={m}
+              id={`btn-mode-${m}`}
+              disabled={isTesting}
+              onClick={() => setMode(m)}
+              className={`px-4 py-1.5 rounded-full text-xs font-semibold capitalize transition-all disabled:opacity-50 ${
+                mode === m ? 'bg-cyan-500 text-slate-950' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              {m} test
+            </button>
+          ))}
+        </div>
+        <p className="text-[11px] text-slate-500 text-center max-w-md">
+          {mode === 'quick'
+            ? 'Quick: ~8 seconds, 3 download + 2 upload streams.'
+            : 'Full: ~15 seconds, 4 download + 3 upload streams, most accurate.'}{' '}
+          Data used: {MODE_CONFIG[mode].estimateMB}.
+          {(() => {
+            const conn = (navigator as any).connection;
+            if (conn?.saveData) return ' ⚠️ Data Saver is on — this test will use mobile data.';
+            if (conn?.type === 'cellular') return ' ⚠️ You appear to be on mobile data.';
+            return '';
+          })()}
+        </p>
+      </div>
+
       {/* Start / Stop Button (Creative, Cool, Minimal) */}
       <div className="flex flex-col items-center gap-2 mt-2">
         <button
@@ -361,8 +437,15 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
 
       {/* Error Message */}
       {errorMessage && (
-        <div className="w-full p-3 bg-rose-500/10 border border-rose-500/30 rounded-xl text-rose-300 text-xs text-center">
-          {errorMessage}
+        <div className="w-full p-3 bg-rose-500/10 border border-rose-500/30 rounded-xl text-rose-300 text-xs text-center flex flex-col items-center gap-2">
+          <span>{errorMessage}</span>
+          <button
+            id="btn-retry-test"
+            onClick={toggleTest}
+            className="px-4 py-1.5 rounded-full bg-rose-500 hover:bg-rose-400 text-white font-semibold active:scale-95 transition-all"
+          >
+            Retry test
+          </button>
         </div>
       )}
 
@@ -381,10 +464,48 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-400 mt-0.5">
-                {latestResult.downloadSpeed >= 50
-                  ? 'Ultra-fast connection. Ideal for 4K streaming, online gaming & large downloads.'
-                  : 'Stable connection. Good for high-definition streaming and standard browsing.'}
+                {latestResult.bufferbloatGrade
+                  ? bufferbloatVerdict(latestResult.bufferbloatGrade)
+                  : latestResult.downloadSpeed >= 50
+                    ? 'Ultra-fast connection. Ideal for 4K streaming, online gaming & large downloads.'
+                    : 'Stable connection. Good for high-definition streaming and standard browsing.'}
               </p>
+              {previousResult && (
+                <p className="text-[11px] text-slate-500 mt-1 font-mono">
+                  vs previous: download {(latestResult.downloadSpeed - previousResult.downloadSpeed) >= 0 ? '+' : ''}
+                  {(latestResult.downloadSpeed - previousResult.downloadSpeed).toFixed(1)} Mbps · upload{' '}
+                  {(latestResult.uploadSpeed - previousResult.uploadSpeed) >= 0 ? '+' : ''}
+                  {(latestResult.uploadSpeed - previousResult.uploadSpeed).toFixed(1)} Mbps · ping{' '}
+                  {(latestResult.ping - previousResult.ping) >= 0 ? '+' : ''}
+                  {latestResult.ping - previousResult.ping} ms
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2 mt-2.5">
+                <button
+                  id="btn-share-result"
+                  onClick={async () => {
+                    const text = shareText(latestResult);
+                    try {
+                      if (navigator.share) await navigator.share({ title: 'NetPulse result', text });
+                      else {
+                        await navigator.clipboard.writeText(text);
+                        setCopied(true);
+                        setTimeout(() => setCopied(false), 2000);
+                      }
+                    } catch { /* user cancelled share */ }
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 text-xs font-semibold flex items-center gap-1.5 border border-cyan-500/30 active:scale-95 transition-all"
+                >
+                  <Share2 className="w-3.5 h-3.5" /> {copied ? 'Copied!' : 'Share result'}
+                </button>
+                <button
+                  id="btn-download-card"
+                  onClick={() => downloadResultCard(latestResult)}
+                  className="px-3 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-slate-200 text-xs font-semibold flex items-center gap-1.5 border border-white/10 active:scale-95 transition-all"
+                >
+                  <ImageDown className="w-3.5 h-3.5" /> Result card PNG
+                </button>
+              </div>
             </div>
           </div>
 

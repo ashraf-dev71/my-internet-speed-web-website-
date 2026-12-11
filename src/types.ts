@@ -1,5 +1,7 @@
 export type SpeedTestStage = 'idle' | 'ping' | 'download' | 'upload' | 'completed';
 
+export type TestMode = 'quick' | 'full';
+
 export interface SpeedTestMetrics {
   ping: number; // ms
   jitter: number; // ms
@@ -8,6 +10,9 @@ export interface SpeedTestMetrics {
   bytesDownloaded: number; // Bytes
   bytesUploaded: number; // Bytes
   progress: number; // 0 - 100%
+  packetLoss: number; // % of idle ping probes that failed
+  loadedPing: number | null; // median ms while download/upload saturates the link
+  colo: string; // Cloudflare edge colo that served the test ('' until known)
 }
 
 export interface SpeedTestResult {
@@ -23,6 +28,18 @@ export interface SpeedTestResult {
   ip: string;
   isp: string;
   grade: 'A+' | 'A' | 'B' | 'C' | 'D' | 'F';
+  // Added in v2.0 (real-measurement engine). Optional so history
+  // recorded by older versions keeps loading unchanged.
+  mode?: TestMode;
+  packetLoss?: number; // %
+  loadedPingDownload?: number | null; // ms
+  loadedPingUpload?: number | null; // ms
+  bufferbloatDelta?: number | null; // loaded - idle, ms
+  bufferbloatGrade?: 'A' | 'B' | 'C' | 'D' | 'F' | null;
+  colo?: string;
+  bytesDownloaded?: number;
+  bytesUploaded?: number;
+  dataUsedMB?: number;
 }
 
 export interface ServerOption {

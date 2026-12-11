@@ -1,47 +1,20 @@
 import { UserNetworkInfo, HostLookupResult } from '../types';
 
-export const DEFAULT_SERVERS = [
-  {
-    id: 'auto',
-    name: 'Auto Nearest (Cloudflare Global Edge)',
-    location: 'Anycast Network',
-    country: 'Global',
-    flag: '🌐',
-    host: 'cloudflare.com'
-  },
-  {
-    id: 'us-east',
-    name: 'US East (Fastly Edge CDN)',
-    location: 'Ashburn, VA',
-    country: 'United States',
-    flag: '🇺🇸',
-    host: 'fastly.com'
-  },
-  {
-    id: 'eu-central',
-    name: 'EU Central (Frankfurt Hub)',
-    location: 'Frankfurt',
-    country: 'Germany',
-    flag: '🇩🇪',
-    host: 'jsdelivr.net'
-  },
-  {
-    id: 'ap-sg',
-    name: 'Asia Pacific (Singapore Hub)',
-    location: 'Singapore',
-    country: 'Singapore',
-    flag: '🇸🇬',
-    host: 'cdnjs.cloudflare.com'
-  },
-  {
-    id: 'ap-tokyo',
-    name: 'Asia East (Tokyo Edge)',
-    location: 'Tokyo',
-    country: 'Japan',
-    flag: '🇯🇵',
-    host: 'unpkg.com'
-  }
-];
+/**
+ * The test always runs against Cloudflare's anycast speed endpoints,
+ * which route to the nearest edge automatically. There is no server
+ * picker because locations the test did not actually use must not be
+ * advertised (older versions listed US/EU/Asia servers cosmetically).
+ * The serving edge colo is reported from cdn-cgi/trace at test time.
+ */
+export const TEST_SERVER = {
+  id: 'cloudflare-anycast',
+  name: 'Cloudflare Anycast (nearest edge)',
+  location: 'Nearest Cloudflare edge',
+  country: 'Global',
+  flag: '🌐',
+  host: 'speed.cloudflare.com',
+};
 
 export async function fetchUserNetworkInfo(): Promise<UserNetworkInfo> {
   // Try ipwho.is first (free, CORS enabled, no API key needed, high reliability)

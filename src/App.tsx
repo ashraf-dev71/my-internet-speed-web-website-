@@ -1,10 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { Activity, Zap, Shield, Globe, Terminal } from 'lucide-react';
 import { ActiveTab, UserNetworkInfo, SpeedTestResult } from './types';
 import { fetchUserNetworkInfo } from './utils/networkUtils';
 import { SpeedTestView } from './components/SpeedTestView';
 import { HistorySuggestionsView } from './components/HistorySuggestionsView';
-import { HostCheckerLeafletView } from './components/HostCheckerLeafletView';
+// Leaflet is heavy: load the host checker only when its tab opens.
+const HostCheckerLeafletView = lazy(() =>
+  import('./components/HostCheckerLeafletView').then((m) => ({ default: m.HostCheckerLeafletView }))
+);
 import { CreatorTerminalView } from './components/CreatorTerminalView';
 import { StickyBottomNav } from './components/StickyBottomNav';
 import { TopCornerMenu } from './components/TopCornerMenu';
@@ -129,6 +132,7 @@ export default function App() {
               onRefreshNetwork={loadNetworkInfo}
               onTestComplete={handleTestComplete}
               latestResult={latestResult}
+              previousResult={history.length > 1 ? history[1] : null}
               onNavigateToTab={(tab) => setActiveTab(tab)}
             />
           </div>
@@ -147,7 +151,9 @@ export default function App() {
 
         {activeTab === 'hostchecker' && (
           <div className="animate-fadeIn">
-            <HostCheckerLeafletView userNetwork={userNetwork} />
+            <Suspense fallback={<div className="text-center text-slate-400 text-sm py-16">Loading host checker…</div>}>
+              <HostCheckerLeafletView userNetwork={userNetwork} />
+            </Suspense>
           </div>
         )}
 

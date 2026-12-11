@@ -22,11 +22,11 @@ export const HistorySuggestionsView: React.FC<HistorySuggestionsViewProps> = ({
   const [activeTab, setActiveTab] = useState<'suggestions' | 'history'>('suggestions');
   const [isConfirmingClear, setIsConfirmingClear] = useState(false);
 
-  // If no test yet, evaluate with benchmark 45 Mbps / 22 ms or latest
-  const evalDownload = latestResult ? latestResult.downloadSpeed : (history.length > 0 ? history[0].downloadSpeed : 45);
-  const evalPing = latestResult ? latestResult.ping : (history.length > 0 ? history[0].ping : 24);
-
-  const evaluation = evaluateCapabilities(evalDownload, evalPing);
+  // Only evaluate real measured results — never a made-up benchmark.
+  const evalResult = latestResult ?? (history.length > 0 ? history[0] : null);
+  const evalDownload = evalResult ? evalResult.downloadSpeed : 0;
+  const evalPing = evalResult ? evalResult.ping : 0;
+  const evaluation = evalResult ? evaluateCapabilities(evalDownload, evalPing) : null;
 
   // Export history as JSON
   const handleExportJSON = () => {
@@ -161,7 +161,23 @@ export const HistorySuggestionsView: React.FC<HistorySuggestionsViewProps> = ({
       </div>
 
       {/* SUGGESTIONS VIEW */}
-      {activeTab === 'suggestions' && (
+      {activeTab === 'suggestions' && !evaluation && (
+        <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-12 text-center flex flex-col items-center justify-center gap-3">
+          <Activity className="w-8 h-8 text-slate-500" />
+          <h4 className="text-base font-semibold text-slate-200">No measured result yet</h4>
+          <p className="text-xs text-slate-400 max-w-sm">
+            Run a real speed test first — suggestions are based only on your actual
+            measured download and ping, never on sample numbers.
+          </p>
+          <button
+            onClick={onNavigateToTest}
+            className="mt-2 px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs flex items-center gap-2 transition-colors"
+          >
+            <Play className="w-4 h-4 fill-current" /> Run Speed Test
+          </button>
+        </div>
+      )}
+      {activeTab === 'suggestions' && evaluation && (
         <div className="flex flex-col gap-6">
           
           {/* Active Benchmark Summary Banner */}
@@ -286,6 +302,38 @@ export const HistorySuggestionsView: React.FC<HistorySuggestionsViewProps> = ({
               </button>
             </div>
           ) : (
+            <>
+            {history.length >= 2 && (() => {
+              const pts = [...history].reverse().slice(-20);
+              const W = 720, H = 180, PAD = 28;
+              const maxSpeed = Math.max(10, ...pts.map((d) => Math.max(d.downloadSpeed, d.uploadSpeed)));
+              const maxPing = Math.max(50, ...pts.map((d) => d.ping));
+              const x = (i: number) => PAD + (i * (W - PAD * 2)) / Math.max(1, pts.length - 1);
+              const yS = (v: number) => H - PAD - (v / maxSpeed) * (H - PAD * 2);
+              const yP = (v: number) => H - PAD - (v / maxPing) * (H - PAD * 2);
+              const line = (vals: number[], y: (v: number) => number) =>
+                vals.map((v, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+              return (
+                <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-4">
+                  <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono text-slate-400 mb-2">
+                    <span className="text-cyan-400">— Download Mbps</span>
+                    <span className="text-emerald-400">— Upload Mbps</span>
+                    <span className="text-amber-400">— Ping ms (own scale, max {Math.round(maxPing)})</span>
+                    <span className="ml-auto">last {pts.length} tests</span>
+                  </div>
+                  <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img" aria-label="History chart of download, upload and ping">
+                    <path d={line(pts.map((d) => d.downloadSpeed), yS)} fill="none" stroke="#22d3ee" strokeWidth="2.5" />
+                    <path d={line(pts.map((d) => d.uploadSpeed), yS)} fill="none" stroke="#34d399" strokeWidth="2.5" />
+                    <path d={line(pts.map((d) => d.ping), yP)} fill="none" stroke="#fbbf24" strokeWidth="2" strokeDasharray="5 4" />
+                    {pts.map((d, i) => (
+                      <circle key={d.id} cx={x(i)} cy={yS(d.downloadSpeed)} r="3.5" fill="#22d3ee">
+                        <title>{`${d.dateStr}: ↓${d.downloadSpeed.toFixed(1)} ↑${d.uploadSpeed.toFixed(1)} Mbps, ping ${d.ping} ms`}</title>
+                      </circle>
+                    ))}
+                  </svg>
+                </div>
+              );
+            })()}
             <div className="bg-slate-900/80 border border-slate-800 rounded-xl overflow-hidden shadow-sm">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
@@ -329,6 +377,11 @@ export const HistorySuggestionsView: React.FC<HistorySuggestionsViewProps> = ({
                           <span className="px-2 py-0.5 rounded-full text-xs font-bold font-mono bg-slate-800 border border-slate-700 text-purple-300">
                             {item.grade}
                           </span>
+                          {item.bufferbloatGrade && (
+                            <div className="text-[10px] text-slate-500 mt-1 font-mono">
+                              bloat {item.bufferbloatGrade} · {item.mode ?? ''} · {item.dataUsedMB ?? ''} MB
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -336,6 +389,7 @@ export const HistorySuggestionsView: React.FC<HistorySuggestionsViewProps> = ({
                 </table>
               </div>
             </div>
+            </>
           )}
         </div>
       )}

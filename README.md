@@ -12,13 +12,35 @@
 
 ## 🌟 Highlights & Features
 
-- 🏎️ **Accurate Real-Time Speedometer**: Smooth physical needle response measuring Download speed, Upload throughput, Ping latency, and Jitter.
+- 🏎️ **Real measured speed test (v2.0)**: Download/upload are measured from actual bytes transferred to/from Cloudflare's anycast speed endpoints over parallel streams — no simulated bytes, estimated ratios, or fallback values. If measurement fails, the test says so.
+- 🎮 **Bufferbloat grading**: Ping is measured idle *and* while the link is saturated; the increase is graded A–F (Waveform scale) with a plain-language gaming/call verdict.
+- ⚡ **Quick / Full modes** with an up-front data-usage estimate and a mobile-data warning, plus actual MB used after the test.
+- 📤 **Shareable results**: copy/share text or download a PNG result card; history chart compares download/upload/ping across your last tests, with vs-previous-test deltas.
 - 🌍 **Automated IP & ISP Detection**: Instant lookup of public IP, Autonomous System Number (ASN), ISP, and approximate city/country.
 - 🗺️ **Interactive Leaflet.js Host Checker**: Query any domain or IPv4/IPv6 with dark-mode OpenStreetMap interactive pin and radius visualization.
 - 📊 **Local Test History & Analysis**: Persisted test history stored locally in browser with JSON export and instant connection tier grading (Gaming, 4K Streaming, Video Conferences).
 - 📡 **Live Telemetry & Audio Feedback**: Real-time test activity stream with optional browser audio cues during download and upload measurements.
 - 💻 **Dedicated Full Pages**: No clipping popups! Dedicated full page views for Creator Terminal, Privacy & Disclaimer, and GitHub Pages Deployment Guide.
 - 🚀 **100% Client-Side & GitHub Pages Ready**: Zero backend requirements, relative base paths (`base: './'`), automated CI/CD workflow included, and zero mixed-content warnings.
+
+## 🔬 How the test measures (v2.0 methodology)
+
+| Phase | Method |
+| --- | --- |
+| Ping / jitter / loss | Repeated `GET https://speed.cloudflare.com/__down?bytes=0` probes (one warm-up probe excluded). Ping = median, jitter = mean successive difference, loss = failed probes %. |
+| Download | Parallel streamed `GET /__down?bytes=N` (3 streams Quick / 4 Full) with adaptive chunk sizes. Final Mbps = real bytes in the sustained window after discarding the warm-up ramp. |
+| Upload | Parallel `POST /__up` with adaptive payload sizes (2 streams Quick / 3 Full). Only server-acknowledged bytes are counted — never estimated. |
+| Bufferbloat | Extra ping probes during download and upload. Grade from loaded − idle latency: A ≤5 ms, B ≤15, C ≤30, D ≤60, F >60. |
+| Server | Cloudflare anycast routes to the nearest edge; the serving colo (from `cdn-cgi/trace`) is shown. No cosmetic server picker. |
+| Overall grade | Download tier (A+ ≥100, A ≥50, B ≥25, C ≥10, D ≥4 Mbps), capped by ping (>35/60/100 ms), penalised for jitter >30 ms, loss ≥5%, bufferbloat delta >60 ms. |
+
+**Data usage:** Quick up to ~90 MB, Full up to ~370 MB on very fast links (hard caps), usually far less; actual MB used is shown after every test. Careful on metered/mobile data.
+
+**Honest limits:** a browser test against Cloudflare's nearest edge — results vary with Wi-Fi, device, time of day and routing, and measure your path to Cloudflare, not every server. Browser ping includes HTTP overhead, so it reads higher than ICMP ping. Upload counting is conservative (acknowledged bytes only).
+
+> Earlier versions contained simulated/fallback values in the measurement path; v2.0 removed all of them. Pre-v2.0 history may not be comparable.
+
+---
 
 ## 🌐 Live Website
 
