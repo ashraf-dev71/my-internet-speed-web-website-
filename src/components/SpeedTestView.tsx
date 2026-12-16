@@ -33,6 +33,7 @@ interface SpeedTestViewProps {
   latestResult: SpeedTestResult | null;
   previousResult?: SpeedTestResult | null;
   onNavigateToTab: (tab: ActiveTab) => void;
+  isActive?: boolean;
 }
 
 export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
@@ -42,6 +43,7 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
   latestResult,
   previousResult,
   onNavigateToTab,
+  isActive = true,
 }) => {
   const [mode, setMode] = useState<TestMode>('full');
   const [copied, setCopied] = useState(false);
@@ -79,8 +81,9 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
   onTestCompleteRef.current = onTestComplete;
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Switching tabs mid-test used to orphan the running engine: it kept
-  // transferring (and could overlap a second test on return).
+  // The view stays mounted across tab switches (App hides it), so the
+  // engine, stage, metrics and mode survive; this cleanup only runs on
+  // real unmount.
   useEffect(() => () => {
     engineRef.current?.abort();
     if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
@@ -107,6 +110,7 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
   // Keyboard shortcut: Spacebar toggles start/abort test
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (!isActive) return; // view stays mounted across tabs; Space must not start a hidden test
       const t = e.target as HTMLElement | null;
       const tag = t?.tagName;
       // Buttons activate on Space keyup: handling it here too toggled twice.
@@ -120,7 +124,7 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
     // mode/userNetwork included: with only [stage], Space after changing
     // Quick/Full started the test in the stale mode.
-  }, [stage, mode, userNetwork]);
+  }, [stage, mode, userNetwork, isActive]);
 
   // Audio trigger on stage transitions
   useEffect(() => {
@@ -212,16 +216,243 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
   const isTesting = stage !== 'idle' && stage !== 'completed';
 
   return (
-    <div className="w-full max-w-5xl mx-auto flex flex-col items-center gap-6 px-4">
+    <div className="w-full max-w-5xl mx-auto flex flex-col items-center gap-4 px-4">
 
       {/* Aurora hero (approved prototype) */}
-      <div className="text-center mt-2">
+      <div className="text-center">
         <div className="kicker text-[11px] font-bold">INTERNET SPEED</div>
-        <h2 className="text-3xl sm:text-5xl font-black tracking-tight text-white mt-2">
+        <h2 className="text-2xl sm:text-4xl font-black tracking-tight text-white mt-1">
           How fast are <span className="grad-text">you?</span>
         </h2>
-        <p className="text-xs sm:text-sm text-slate-400 mt-2">Real measured test — no estimates, no fake numbers.</p>
+        <p className="text-[11px] sm:text-xs text-slate-400 mt-1">Real measured test — no estimates, no fake numbers.</p>
       </div>
+
+      {/* Speedometer Gauge Component */}
+      <div className="relative w-full flex justify-center ">
+        <Speedometer
+          speed={currentGaugeSpeed}
+          stage={stage}
+          peakSpeed={peakSpeed}
+          isSoundEnabled={isSoundEnabled}
+          onToggleSound={toggleSound}
+        />
+      </div>
+
+      {/* Quick / Full mode + data-usage estimate */}
+      <div className="w-full flex flex-col items-center gap-2">
+        <div className="glass-card flex items-center gap-1 p-1 !rounded-full">
+          {(['quick', 'full'] as TestMode[]).map((m) => (
+            <button
+              key={m}
+              id={`btn-mode-${m}`}
+              disabled={isTesting}
+              onClick={() => setMode(m)}
+              className={`px-5 py-2.5 min-h-[40px] rounded-full text-xs font-semibold capitalize transition-all disabled:opacity-50 ${
+                mode === m ? 'grad-btn font-bold' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              {m} test
+            </button>
+          ))}
+        </div>
+        <button
+          id="btn-speedtest-toggle"
+          onClick={toggleTest}
+          className={`px-12 py-4 min-h-[52px] rounded-full font-semibold text-base tracking-wide transition-all duration-300 flex items-center gap-2.5 shadow-xl active:scale-95 cursor-pointer select-none ${
+            isTesting
+              ? 'bg-rose-500 hover:bg-rose-600 text-white shadow-rose-500/40'
+              : 'grad-btn font-black'
+          }`}
+        >
+          {isTesting ? (
+            <>
+              <Square className="w-4 h-4 fill-current" />
+              <span>Stop Test</span>
+            </>
+          ) : (
+            <>
+              <Play className="w-4 h-4 fill-current" />
+              <span>{stage === 'completed' ? 'Test Again' : 'Start Test'}</span>
+            </>
+          )}
+        </button>
+
+        <p className="text-[11px] text-slate-500 text-center max-w-md leading-snug">
+          {mode === 'quick'
+            ? 'Quick: ~10 seconds, 3 download + 2 upload streams.'
+            : 'Full: ~18 seconds, 4 download + 3 upload streams, most accurate.'}{' '}
+          Data used: {MODE_CONFIG[mode].estimateMB}.
+          {(() => {
+            const conn = (navigator as any).connection;
+            if (conn?.saveData) return ' ⚠️ Data Saver is on — this test will use mobile data.';
+            if (conn?.type === 'cellular') return ' ⚠️ You appear to be on mobile data.';
+            return '';
+          })()}
+        </p>
+        <span className="text-xs text-slate-500 flex items-center gap-1.5">
+          Press <kbd className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.08] text-[10px] text-slate-300 font-mono">Space</kbd> to {isTesting ? 'stop' : 'start'}
+        </span>
+      </div>
+
+      {/* Sleek Progress Bar (Only during testing) */}
+      {isTesting && (
+        <div className="w-full max-w-md bg-white/[0.05] rounded-full h-1.5 overflow-hidden">
+          <div
+            className="h-full bg-gradient-to-r from-cyan-400 via-violet-500 to-pink-500 rounded-full transition-all duration-200"
+            style={{ width: `${metrics.progress}%` }}
+          />
+        </div>
+      )}
+
+      {/* Error Message */}
+      {errorMessage && (
+        <div className="w-full p-3 bg-rose-500/10 border border-rose-500/30 rounded-xl text-rose-300 text-xs text-center flex flex-col items-center gap-2">
+          <span>{errorMessage}</span>
+          <button
+            id="btn-retry-test"
+            onClick={toggleTest}
+            className="px-5 py-2.5 min-h-[40px] rounded-full bg-rose-500 hover:bg-rose-400 text-white font-semibold active:scale-95 transition-all"
+          >
+            Retry test
+          </button>
+        </div>
+      )}
+
+      {/* Clean 4-Metric Grid */}
+      <div className="w-full grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+
+        {/* Latency / Ping */}
+        <div className={`p-4 rounded-2xl flex flex-col items-center justify-center text-center transition-all duration-300 ${
+          stage === 'ping'
+            ? 'bg-amber-500/10 border border-amber-500/40 shadow-lg shadow-amber-500/10'
+            : 'glass-card'
+        }`}>
+          <div className="flex items-center gap-1.5 text-xs text-slate-400 mb-1 font-medium">
+            <Activity className={`w-3.5 h-3.5 ${stage === 'ping' ? 'text-amber-400 animate-pulse' : 'text-slate-400'}`} />
+            <span>Ping</span>
+          </div>
+          <div className="text-2xl sm:text-3xl font-bold text-slate-100 font-num">
+            {metrics.ping > 0 ? metrics.ping : latestResult ? latestResult.ping : '--'}
+            <span className="text-xs font-normal text-slate-400 ml-1">ms</span>
+          </div>
+          <span className="text-[11px] text-slate-500 mt-0.5 font-num">
+            jitter {metrics.jitter > 0 ? metrics.jitter : latestResult ? latestResult.jitter : '--'} ms
+          </span>
+        </div>
+
+        {/* Download Speed */}
+        <div className={`p-4 rounded-2xl flex flex-col items-center justify-center text-center transition-all duration-300 ${
+          stage === 'download'
+            ? 'bg-cyan-500/10 border border-cyan-500/40 shadow-lg shadow-cyan-500/10'
+            : 'glass-card'
+        }`}>
+          <div className="flex items-center gap-1.5 text-xs text-slate-400 mb-1 font-medium">
+            <ArrowDown className={`w-3.5 h-3.5 ${stage === 'download' ? 'text-cyan-400 animate-bounce' : 'text-cyan-400'}`} />
+            <span>Download</span>
+          </div>
+          <div className="text-2xl sm:text-3xl font-bold text-cyan-300 font-num">
+            {metrics.downloadSpeed > 0 ? metrics.downloadSpeed.toFixed(1) : latestResult ? latestResult.downloadSpeed.toFixed(1) : '--'}
+            <span className="text-xs font-normal text-slate-400 ml-1">Mbps</span>
+          </div>
+          <span className="text-[11px] text-slate-500 mt-0.5 font-num">
+            {metrics.bytesDownloaded > 0 ? `${(metrics.bytesDownloaded / (1024 * 1024)).toFixed(1)} MB` : latestResult?.bytesDownloaded ? `${(latestResult.bytesDownloaded / (1024 * 1024)).toFixed(1)} MB` : '0 MB'}
+          </span>
+        </div>
+
+        {/* Upload Speed */}
+        <div className={`p-4 rounded-2xl flex flex-col items-center justify-center text-center transition-all duration-300 ${
+          stage === 'upload'
+            ? 'bg-emerald-500/10 border border-emerald-500/40 shadow-lg shadow-emerald-500/10'
+            : 'glass-card'
+        }`}>
+          <div className="flex items-center gap-1.5 text-xs text-slate-400 mb-1 font-medium">
+            <ArrowUp className={`w-3.5 h-3.5 ${stage === 'upload' ? 'text-emerald-400 animate-bounce' : 'text-emerald-400'}`} />
+            <span>Upload</span>
+          </div>
+          <div className="text-2xl sm:text-3xl font-bold text-emerald-300 font-num">
+            {metrics.uploadSpeed > 0 ? metrics.uploadSpeed.toFixed(1) : latestResult ? latestResult.uploadSpeed.toFixed(1) : '--'}
+            <span className="text-xs font-normal text-slate-400 ml-1">Mbps</span>
+          </div>
+          <span className="text-[11px] text-slate-500 mt-0.5 font-num">
+            {metrics.bytesUploaded > 0 ? `${(metrics.bytesUploaded / (1024 * 1024)).toFixed(1)} MB` : latestResult?.bytesUploaded ? `${(latestResult.bytesUploaded / (1024 * 1024)).toFixed(1)} MB` : '0 MB'}
+          </span>
+        </div>
+
+        {/* Quality Rating */}
+        <div className={`p-4 rounded-2xl flex flex-col items-center justify-center text-center transition-all duration-300 ${
+          stage === 'completed'
+            ? 'bg-purple-500/10 border border-purple-500/40 shadow-lg shadow-purple-500/10'
+            : 'glass-card'
+        }`}>
+          <div className="flex items-center gap-1.5 text-xs text-slate-400 mb-1 font-medium">
+            <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+            <span>Rating</span>
+          </div>
+          <div className="text-2xl sm:text-3xl font-bold text-purple-300">
+            {latestResult ? latestResult.grade : '--'}
+          </div>
+          <span className="text-[11px] text-slate-500 mt-0.5">
+            {latestResult ? (latestResult.downloadSpeed >= 50 ? 'Fast & Stable' : 'Standard') : 'Pending'}
+          </span>
+        </div>
+
+      </div>
+
+      {/* Bufferbloat + loaded latency + data used */}
+      <div className="w-full grid grid-cols-3 gap-3 sm:gap-4">
+        <div className="glass-card p-3 sm:p-4 text-center">
+          <div className="flex items-center justify-center gap-1.5 text-xs text-slate-400 mb-1 font-medium">
+            <Gamepad2 className="w-3.5 h-3.5 text-indigo-400" /><span>Bufferbloat</span>
+          </div>
+          <div className="text-xl sm:text-2xl font-bold text-indigo-300">
+            {!isTesting && latestResult?.bufferbloatGrade
+              ? latestResult.bufferbloatGrade
+              : metrics.loadedPing !== null && metrics.ping > 0
+                ? `+${Math.max(0, metrics.loadedPing - metrics.ping)} ms`
+                : '--'}
+          </div>
+          <span className="text-[11px] text-slate-500">
+            {!isTesting && latestResult?.bufferbloatDelta !== null && latestResult?.bufferbloatDelta !== undefined
+              ? `+${latestResult.bufferbloatDelta} ms under load`
+              : 'ping rise under load'}
+          </span>
+        </div>
+        <div className="glass-card p-3 sm:p-4 text-center">
+          <div className="flex items-center justify-center gap-1.5 text-xs text-slate-400 mb-1 font-medium">
+            <Gauge className="w-3.5 h-3.5 text-amber-400" /><span>Loaded ping</span>
+          </div>
+          <div className="text-xl sm:text-2xl font-bold text-amber-300 font-num">
+            {metrics.loadedPing !== null ? metrics.loadedPing : latestResult?.loadedPingDownload ?? latestResult?.loadedPingUpload ?? '--'}
+            <span className="text-xs font-normal text-slate-400 ml-1">ms</span>
+          </div>
+          <span className="text-[11px] text-slate-500">
+            loss {metrics.packetLoss || latestResult?.packetLoss || 0}%
+          </span>
+        </div>
+        <div className="glass-card p-3 sm:p-4 text-center">
+          <div className="flex items-center justify-center gap-1.5 text-xs text-slate-400 mb-1 font-medium">
+            <Database className="w-3.5 h-3.5 text-slate-400" /><span>Data used</span>
+          </div>
+          <div className="text-xl sm:text-2xl font-bold text-slate-200 font-num">
+            {(metrics.bytesDownloaded + metrics.bytesUploaded > 0
+              ? (metrics.bytesDownloaded + metrics.bytesUploaded) / 1_000_000
+              : latestResult?.dataUsedMB ?? ((latestResult?.bytesDownloaded ?? 0) + (latestResult?.bytesUploaded ?? 0)) / 1_000_000).toFixed(1)}
+            <span className="text-xs font-normal text-slate-400 ml-1">MB</span>
+          </div>
+          <span className="text-[11px] text-slate-500">measured bytes</span>
+        </div>
+      </div>
+
+      {/* Live Minimal Waveform Stream */}
+      {(isTesting || streamHistory.length > 0) && (
+        <LiveTelemetryStream
+          stage={stage}
+          downloadSpeed={metrics.downloadSpeed}
+          uploadSpeed={metrics.uploadSpeed}
+          historyPoints={streamHistory}
+          peakSpeed={peakSpeed}
+        />
+      )}
 
       {/* Network & Server Pill */}
       <div className="glass-card w-full p-3 sm:p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -265,235 +496,6 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
           </div>
         </div>
       </div>
-
-      {/* Speedometer Gauge Component */}
-      <div className="relative w-full flex justify-center mt-2 mb-1">
-        <Speedometer
-          speed={currentGaugeSpeed}
-          stage={stage}
-          peakSpeed={peakSpeed}
-          isSoundEnabled={isSoundEnabled}
-          onToggleSound={toggleSound}
-        />
-      </div>
-
-      {/* Sleek Progress Bar (Only during testing) */}
-      {isTesting && (
-        <div className="w-full max-w-md bg-white/[0.05] rounded-full h-1.5 overflow-hidden">
-          <div
-            className="h-full bg-gradient-to-r from-cyan-400 via-violet-500 to-pink-500 rounded-full transition-all duration-200"
-            style={{ width: `${metrics.progress}%` }}
-          />
-        </div>
-      )}
-
-      {/* Live Minimal Waveform Stream */}
-      {(isTesting || streamHistory.length > 0) && (
-        <LiveTelemetryStream
-          stage={stage}
-          downloadSpeed={metrics.downloadSpeed}
-          uploadSpeed={metrics.uploadSpeed}
-          historyPoints={streamHistory}
-          peakSpeed={peakSpeed}
-        />
-      )}
-
-      {/* Clean 4-Metric Grid */}
-      <div className="w-full grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-
-        {/* Latency / Ping */}
-        <div className={`p-4 rounded-2xl flex flex-col items-center justify-center text-center transition-all duration-300 ${
-          stage === 'ping'
-            ? 'bg-amber-500/10 border border-amber-500/40 shadow-lg shadow-amber-500/10'
-            : 'glass-card'
-        }`}>
-          <div className="flex items-center gap-1.5 text-xs text-slate-400 mb-1 font-medium">
-            <Activity className={`w-3.5 h-3.5 ${stage === 'ping' ? 'text-amber-400 animate-pulse' : 'text-slate-400'}`} />
-            <span>Ping</span>
-          </div>
-          <div className="text-2xl sm:text-3xl font-bold text-slate-100 font-num">
-            {metrics.ping > 0 ? metrics.ping : latestResult ? latestResult.ping : '--'}
-            <span className="text-xs font-normal text-slate-400 ml-1">ms</span>
-          </div>
-          <span className="text-[11px] text-slate-500 mt-0.5 font-num">
-            jitter {metrics.jitter > 0 ? metrics.jitter : latestResult ? latestResult.jitter : '--'} ms
-          </span>
-        </div>
-
-        {/* Download Speed */}
-        <div className={`p-4 rounded-2xl flex flex-col items-center justify-center text-center transition-all duration-300 ${
-          stage === 'download'
-            ? 'bg-cyan-500/10 border border-cyan-500/40 shadow-lg shadow-cyan-500/10'
-            : 'glass-card'
-        }`}>
-          <div className="flex items-center gap-1.5 text-xs text-slate-400 mb-1 font-medium">
-            <ArrowDown className={`w-3.5 h-3.5 ${stage === 'download' ? 'text-cyan-400 animate-bounce' : 'text-cyan-400'}`} />
-            <span>Download</span>
-          </div>
-          <div className="text-2xl sm:text-3xl font-bold text-cyan-300 font-num">
-            {metrics.downloadSpeed > 0 ? metrics.downloadSpeed.toFixed(1) : latestResult ? latestResult.downloadSpeed.toFixed(1) : '--'}
-            <span className="text-xs font-normal text-slate-400 ml-1">Mbps</span>
-          </div>
-          <span className="text-[11px] text-slate-500 mt-0.5 font-num">
-            {metrics.bytesDownloaded > 0 ? `${(metrics.bytesDownloaded / (1024 * 1024)).toFixed(1)} MB` : '0 MB'}
-          </span>
-        </div>
-
-        {/* Upload Speed */}
-        <div className={`p-4 rounded-2xl flex flex-col items-center justify-center text-center transition-all duration-300 ${
-          stage === 'upload'
-            ? 'bg-emerald-500/10 border border-emerald-500/40 shadow-lg shadow-emerald-500/10'
-            : 'glass-card'
-        }`}>
-          <div className="flex items-center gap-1.5 text-xs text-slate-400 mb-1 font-medium">
-            <ArrowUp className={`w-3.5 h-3.5 ${stage === 'upload' ? 'text-emerald-400 animate-bounce' : 'text-emerald-400'}`} />
-            <span>Upload</span>
-          </div>
-          <div className="text-2xl sm:text-3xl font-bold text-emerald-300 font-num">
-            {metrics.uploadSpeed > 0 ? metrics.uploadSpeed.toFixed(1) : latestResult ? latestResult.uploadSpeed.toFixed(1) : '--'}
-            <span className="text-xs font-normal text-slate-400 ml-1">Mbps</span>
-          </div>
-          <span className="text-[11px] text-slate-500 mt-0.5 font-num">
-            {metrics.bytesUploaded > 0 ? `${(metrics.bytesUploaded / (1024 * 1024)).toFixed(1)} MB` : '0 MB'}
-          </span>
-        </div>
-
-        {/* Quality Rating */}
-        <div className={`p-4 rounded-2xl flex flex-col items-center justify-center text-center transition-all duration-300 ${
-          stage === 'completed'
-            ? 'bg-purple-500/10 border border-purple-500/40 shadow-lg shadow-purple-500/10'
-            : 'glass-card'
-        }`}>
-          <div className="flex items-center gap-1.5 text-xs text-slate-400 mb-1 font-medium">
-            <Sparkles className="w-3.5 h-3.5 text-purple-400" />
-            <span>Rating</span>
-          </div>
-          <div className="text-2xl sm:text-3xl font-bold text-purple-300">
-            {latestResult ? latestResult.grade : '--'}
-          </div>
-          <span className="text-[11px] text-slate-500 mt-0.5">
-            {latestResult ? (latestResult.downloadSpeed >= 50 ? 'Fast & Stable' : 'Standard') : 'Pending'}
-          </span>
-        </div>
-
-      </div>
-
-      {/* Bufferbloat + loaded latency + data used */}
-      <div className="w-full grid grid-cols-3 gap-3 sm:gap-4">
-        <div className="glass-card p-3 sm:p-4 text-center">
-          <div className="flex items-center justify-center gap-1.5 text-xs text-slate-400 mb-1 font-medium">
-            <Gamepad2 className="w-3.5 h-3.5 text-indigo-400" /><span>Bufferbloat</span>
-          </div>
-          <div className="text-xl sm:text-2xl font-bold text-indigo-300">
-            {stage === 'completed' && latestResult?.bufferbloatGrade
-              ? latestResult.bufferbloatGrade
-              : metrics.loadedPing !== null && metrics.ping > 0
-                ? `+${Math.max(0, metrics.loadedPing - metrics.ping)} ms`
-                : '--'}
-          </div>
-          <span className="text-[11px] text-slate-500">
-            {stage === 'completed' && latestResult?.bufferbloatDelta !== null && latestResult?.bufferbloatDelta !== undefined
-              ? `+${latestResult.bufferbloatDelta} ms under load`
-              : 'ping rise under load'}
-          </span>
-        </div>
-        <div className="glass-card p-3 sm:p-4 text-center">
-          <div className="flex items-center justify-center gap-1.5 text-xs text-slate-400 mb-1 font-medium">
-            <Gauge className="w-3.5 h-3.5 text-amber-400" /><span>Loaded ping</span>
-          </div>
-          <div className="text-xl sm:text-2xl font-bold text-amber-300 font-num">
-            {metrics.loadedPing !== null ? metrics.loadedPing : latestResult?.loadedPingDownload ?? latestResult?.loadedPingUpload ?? '--'}
-            <span className="text-xs font-normal text-slate-400 ml-1">ms</span>
-          </div>
-          <span className="text-[11px] text-slate-500">
-            loss {metrics.packetLoss || latestResult?.packetLoss || 0}%
-          </span>
-        </div>
-        <div className="glass-card p-3 sm:p-4 text-center">
-          <div className="flex items-center justify-center gap-1.5 text-xs text-slate-400 mb-1 font-medium">
-            <Database className="w-3.5 h-3.5 text-slate-400" /><span>Data used</span>
-          </div>
-          <div className="text-xl sm:text-2xl font-bold text-slate-200 font-num">
-            {((metrics.bytesDownloaded + metrics.bytesUploaded) / 1_000_000).toFixed(1)}
-            <span className="text-xs font-normal text-slate-400 ml-1">MB</span>
-          </div>
-          <span className="text-[11px] text-slate-500">measured bytes</span>
-        </div>
-      </div>
-
-      {/* Quick / Full mode + data-usage estimate */}
-      <div className="w-full flex flex-col items-center gap-2">
-        <div className="glass-card flex items-center gap-1 p-1 !rounded-full">
-          {(['quick', 'full'] as TestMode[]).map((m) => (
-            <button
-              key={m}
-              id={`btn-mode-${m}`}
-              disabled={isTesting}
-              onClick={() => setMode(m)}
-              className={`px-5 py-2.5 min-h-[40px] rounded-full text-xs font-semibold capitalize transition-all disabled:opacity-50 ${
-                mode === m ? 'grad-btn font-bold' : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              {m} test
-            </button>
-          ))}
-        </div>
-        <p className="text-[11px] text-slate-500 text-center max-w-md">
-          {mode === 'quick'
-            ? 'Quick: ~10 seconds, 3 download + 2 upload streams.'
-            : 'Full: ~18 seconds, 4 download + 3 upload streams, most accurate.'}{' '}
-          Data used: {MODE_CONFIG[mode].estimateMB}.
-          {(() => {
-            const conn = (navigator as any).connection;
-            if (conn?.saveData) return ' ⚠️ Data Saver is on — this test will use mobile data.';
-            if (conn?.type === 'cellular') return ' ⚠️ You appear to be on mobile data.';
-            return '';
-          })()}
-        </p>
-      </div>
-
-      {/* Start / Stop Button (Creative, Cool, Minimal) */}
-      <div className="flex flex-col items-center gap-2 mt-2">
-        <button
-          id="btn-speedtest-toggle"
-          onClick={toggleTest}
-          className={`px-12 py-4 min-h-[52px] rounded-full font-semibold text-base tracking-wide transition-all duration-300 flex items-center gap-2.5 shadow-xl active:scale-95 cursor-pointer select-none ${
-            isTesting
-              ? 'bg-rose-500 hover:bg-rose-600 text-white shadow-rose-500/40'
-              : 'grad-btn font-black'
-          }`}
-        >
-          {isTesting ? (
-            <>
-              <Square className="w-4 h-4 fill-current" />
-              <span>Stop Test</span>
-            </>
-          ) : (
-            <>
-              <Play className="w-4 h-4 fill-current" />
-              <span>{stage === 'completed' ? 'Test Again' : 'Start Test'}</span>
-            </>
-          )}
-        </button>
-
-        <span className="text-xs text-slate-500 flex items-center gap-1.5">
-          Press <kbd className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.08] text-[10px] text-slate-300 font-mono">Space</kbd> to {isTesting ? 'stop' : 'start'}
-        </span>
-      </div>
-
-      {/* Error Message */}
-      {errorMessage && (
-        <div className="w-full p-3 bg-rose-500/10 border border-rose-500/30 rounded-xl text-rose-300 text-xs text-center flex flex-col items-center gap-2">
-          <span>{errorMessage}</span>
-          <button
-            id="btn-retry-test"
-            onClick={toggleTest}
-            className="px-5 py-2.5 min-h-[40px] rounded-full bg-rose-500 hover:bg-rose-400 text-white font-semibold active:scale-95 transition-all"
-          >
-            Retry test
-          </button>
-        </div>
-      )}
 
       {/* Completion Clean Card */}
       {stage === 'completed' && latestResult && (

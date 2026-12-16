@@ -153,20 +153,22 @@ export default function App() {
       </header>
 
       {/* Main Content Area (with pb-28 bottom padding so content is never hidden behind sticky nav) */}
-      <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto py-6 sm:py-8 pb-28 sm:pb-32">
-        <ErrorBoundary key={activeTab}>
-        {activeTab === 'speedtest' && (
-          <div className="animate-fadeIn">
-            <SpeedTestView
-              userNetwork={userNetwork}
-              onRefreshNetwork={loadNetworkInfo}
-              onTestComplete={handleTestComplete}
-              latestResult={latestResult}
-              previousResult={history.length > 1 ? history[1] : null}
-              onNavigateToTab={(tab) => setActiveTab(tab)}
-            />
-          </div>
-        )}
+      <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto py-3 sm:py-5 pb-28 sm:pb-32">
+        <ErrorBoundary>
+        {/* Speed test stays mounted (hidden) across tab switches so the
+            last result, stage, metrics and Quick/Full mode are retained
+            instead of resetting when the user returns. */}
+        <div className={activeTab === 'speedtest' ? 'animate-fadeIn' : 'hidden'} aria-hidden={activeTab !== 'speedtest'}>
+          <SpeedTestView
+            userNetwork={userNetwork}
+            onRefreshNetwork={loadNetworkInfo}
+            onTestComplete={handleTestComplete}
+            latestResult={latestResult}
+            previousResult={history.length > 1 ? history[1] : null}
+            onNavigateToTab={(tab) => setActiveTab(tab)}
+            isActive={activeTab === 'speedtest'}
+          />
+        </div>
 
         {activeTab === 'history' && (
           <div className="animate-fadeIn">

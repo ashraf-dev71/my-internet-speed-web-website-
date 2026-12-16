@@ -159,3 +159,24 @@ body {
 }
 .hover\:bg-slate-700:hover, .hover\:bg-slate-800:hover { background-color: rgba(139,92,246,.25) !important; }
 .hover\:border-slate-700:hover { border-color: rgba(167,139,250,.55) !important; }
+
+/* Leaflet zoom controls: dark glass to match the aurora theme */
+.leaflet-bar {
+  border: 1px solid rgba(255,255,255,.16) !important;
+  border-radius: 12px !important;
+  overflow: hidden;
+  box-shadow: 0 10px 26px rgba(2,6,23,.45) !important;
+}
+.leaflet-bar a, .leaflet-bar a:hover {
+  background: rgba(10,15,38,.82) !important;
+  color: #e2e8f0 !important;
+  border-bottom: 1px solid rgba(255,255,255,.12) !important;
+  backdrop-filter: blur(10px);
+  width: 40px !important; height: 40px !important; line-height: 40px !important;
+}
+.leaflet-bar a:last-child { border-bottom: none !important; }
+.leaflet-bar a.leaflet-disabled { background: rgba(10,15,38,.55) !important; color: #64748b !important; }
+.leaflet-control-attribution {
+  background: rgba(10,15,38,.65) !important; color: #94a3b8 !important;
+}
+.leaflet-control-attribution a { color: #67e8f9 !important; }

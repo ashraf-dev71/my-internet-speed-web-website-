@@ -10,6 +10,10 @@
 
 ---
 
+## ✨ v2.1.1 — Start button above the fold
+
+Start/Stop and Quick/Full now sit immediately under the speedometer ring (visible without scrolling on desktop and phone), stat/network cards moved below; switching tabs retains the full last result and mode; gauge shows plain "Finished" after a test; Leaflet zoom controls are dark glass.
+
 ## ✨ v2.1.0 — Modern cool aurora redesign
 
 Dark neon aurora theme (cyan → violet → pink), glowing conic speedometer ring driven only by the real measured speed, glass stat cards, gradient Start button and glass bottom nav across every page (history, host checker, creator, privacy, guide). Measurement engine, history key and all features unchanged; version is single-sourced from `package.json`.

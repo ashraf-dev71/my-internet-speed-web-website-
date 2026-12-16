@@ -1,5 +1,7 @@
 // Logic tests for the real-measurement math. Run: node tests/speedMath.test.mjs
 import assert from 'node:assert';
+import { createRequire } from 'node:module';
+const require_fs = () => createRequire(import.meta.url)('node:fs');
 import {
   median, jitterFromSamples, lossPercent, mbps,
   sustainedMbps, rollingMbps, bufferbloatGrade, overallGrade, ringRatio,
@@ -148,9 +150,35 @@ check('v2.1 aurora redesign: tokens, controls, no fake values', async () => {
   assert.ok(meter.includes('ringRatio(safeSpeed') && meter.includes('auroraGrad'));
   for (const id of ['btn-speedtest-toggle','btn-mode-','btn-share-result','btn-download-card','btn-refresh-network'])
     assert.ok(view.includes(id), `control missing ${id}`);
-  assert.equal(pkg.version, '2.1.0');
+  assert.equal(pkg.version, '2.1.1');
   assert.ok(app.includes('APP_VERSION_LABEL'));
   assert.ok(!/Math\.random/.test(css + app + view + meter));
   assert.ok(!view.includes('248') && !meter.includes('248')); // prototype sample not shipped
 });
-console.log(`\n${passed} tests passed (incl. v2.1 redesign regressions)`);
+check('v2.1.1 layout: Start above stats, Finished label, tab retention, dark zoom', () => {
+  const fs = require_fs();
+  const read = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  const view = read('src/components/SpeedTestView.tsx');
+  const app = read('src/App.tsx');
+  const meter = read('src/components/Speedometer.tsx');
+  const css = read('src/index.css');
+  const iGauge = view.indexOf('Speedometer Gauge');
+  const iMode = view.indexOf('btn-mode-');
+  const iStart = view.indexOf('btn-speedtest-toggle');
+  const iStats = view.indexOf('Clean 4-Metric Grid');
+  const iNetwork = view.indexOf('Network & Server Pill');
+  assert.ok(iGauge > -1 && iGauge < iMode && iMode < iStart && iStart < iStats && iStats < iNetwork,
+    'order must be gauge -> mode -> start -> stats -> network');
+  assert.ok(meter.includes("label: 'Finished'") && !meter.includes('DOWNLOAD · Finished'));
+  assert.ok(meter.includes('min(72vw,280px)') && meter.includes('sm:w-[320px]'));
+  // Retention: view stays mounted hidden, no tab-keyed remount, Space guarded.
+  assert.ok(app.includes("activeTab === 'speedtest' ? 'animate-fadeIn' : 'hidden'"));
+  assert.ok(app.includes('isActive={activeTab ==='));
+  assert.ok(!app.includes('key={activeTab}'));
+  assert.ok(view.includes('if (!isActive) return'));
+  // Full last result survives: bufferbloat/data fall back to latestResult.
+  assert.ok(view.includes('!isTesting && latestResult?.bufferbloatGrade'));
+  assert.ok(view.includes('latestResult?.dataUsedMB'));
+  assert.ok(css.includes('.leaflet-bar a') && css.includes('rgba(10,15,38,.82)'));
+});
+console.log(`\n${passed} tests passed (incl. v2.1.1 layout regressions)`);

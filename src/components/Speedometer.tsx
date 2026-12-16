@@ -70,7 +70,7 @@ export const Speedometer: React.FC<SpeedometerProps> = ({
         };
       case 'completed':
         return {
-          label: 'DOWNLOAD · Finished',
+          label: 'Finished',
           color: '#8b5cf6',
           glow: 'rgba(139, 92, 246, 0.22)',
           gradId: 'auroraGrad',
@@ -116,7 +116,7 @@ export const Speedometer: React.FC<SpeedometerProps> = ({
   ];
 
   return (
-    <div className="relative flex flex-col items-center justify-center select-none py-2">
+    <div className="relative flex flex-col items-center justify-center select-none">
 
       {/* Sound Toggle (Clean & Minimal) */}
       {onToggleSound && (
@@ -136,7 +136,7 @@ export const Speedometer: React.FC<SpeedometerProps> = ({
       )}
 
       {/* Main Circular Speed Hub */}
-      <div className="ring-glow relative w-[300px] h-[300px] sm:w-[380px] sm:h-[380px] max-w-[92vw] aspect-square flex items-center justify-center">
+      <div className="ring-glow relative w-[min(72vw,280px)] h-[min(72vw,280px)] sm:w-[320px] sm:h-[320px] aspect-square flex items-center justify-center">
 
         {/* Soft Ambient Dynamic Glow */}
         <div
