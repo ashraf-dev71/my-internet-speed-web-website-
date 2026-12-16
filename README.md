@@ -44,7 +44,7 @@
 
 ## 🌐 Live Website
 
-Visit the deployed app at **[net-pulse.bdhyperashraf71.me](https://net-pulse.bdhyperashraf71.me/)**.
+Visit the deployed app at **[net-pulse.ashraf-dev71.tech](https://net-pulse.ashraf-dev71.tech/)**.
 Every push to `main` runs the GitHub Actions workflow and publishes the Vite production build to GitHub Pages.
 
 ---

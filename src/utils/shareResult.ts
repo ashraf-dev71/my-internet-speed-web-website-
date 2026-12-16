@@ -14,7 +14,7 @@ export function shareText(r: SpeedTestResult): string {
   }
   lines.push(`🏆 Overall grade: ${r.grade}`);
   if (r.isp) lines.push(`🌐 ${r.isp}`);
-  lines.push('Measured with NetPulse: https://net-pulse.bdhyperashraf71.me');
+  lines.push('Measured with NetPulse: https://net-pulse.ashraf-dev71.tech');
   return lines.join('\n');
 }
 
@@ -72,7 +72,7 @@ export function downloadResultCard(r: SpeedTestResult): void {
 
   ctx.fillStyle = '#64748b';
   ctx.font = '24px system-ui, sans-serif';
-  ctx.fillText('net-pulse.bdhyperashraf71.me — real measured test, no estimates', 60, 560);
+  ctx.fillText('net-pulse.ashraf-dev71.tech — real measured test, no estimates', 60, 560);
 
   canvas.toBlob((blob) => {
     if (!blob) return;
