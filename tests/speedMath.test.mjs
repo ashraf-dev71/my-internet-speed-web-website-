@@ -150,7 +150,7 @@ check('v2.1 aurora redesign: tokens, controls, no fake values', () => {
   assert.ok(meter.includes('ringRatio(safeSpeed') && meter.includes('auroraGrad'));
   for (const id of ['btn-speedtest-toggle','btn-mode-','btn-share-result','btn-download-card','btn-refresh-network'])
     assert.ok(view.includes(id), `control missing ${id}`);
-  assert.equal(pkg.version, '2.2.0');
+  assert.equal(pkg.version, '2.2.1');
   assert.ok(app.includes('APP_VERSION_LABEL'));
   assert.ok(!/Math\.random/.test(css + app + view + meter));
   assert.ok(!view.includes('248') && !meter.includes('248')); // prototype sample not shipped
@@ -227,4 +227,15 @@ check('v2.2 UI: phase steps below start, prev gating, stats, manifest', () => {
   assert.ok(read('src/utils/networkUtils.ts').includes('NXDOMAIN'));
   assert.ok(!/Math\.random/.test(view+hist));
 });
-console.log(`\n${passed} tests passed (incl. v2.2.0 regressions)`);
+check('v2.2.1 host checker clears stale result on new lookup/error', () => {
+  const fs = require_fs();
+  const host = fs.readFileSync(new URL('../src/components/HostCheckerLeafletView.tsx', import.meta.url), 'utf8');
+  const start = host.slice(host.indexOf('const handleSearch'), host.indexOf('const result = await lookupHost'));
+  assert.ok(start.includes('setLookupResult(null)'), 'clears at lookup start');
+  assert.ok(start.includes('hasSearchedRef.current = true'));
+  const err = host.slice(host.indexOf('} catch'), host.indexOf('} finally'));
+  assert.ok(err.includes('setLookupResult(null)') && err.includes('setError('), 'clears on error');
+  assert.ok(host.includes('!hasSearchedRef.current'), 'default panel does not refill after search');
+  assert.equal(JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version, '2.2.1');
+});
+console.log(`\n${passed} tests passed (incl. v2.2.1 regressions)`);

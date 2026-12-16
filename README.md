@@ -10,6 +10,9 @@
 
 ---
 
+## ✨ v2.2.1 — Host checker stale-result fix
+- A new Host & IP lookup now clears the previous result panels and map pin immediately; on error (e.g. NXDOMAIN) only the honest error shows — no stale data from the last host, and the default own-network panel no longer refills after a search.
+
 ## ✨ v2.2.0 — Bug-test fixes + improvements
 - Bug fixes: previous result no longer shows through the next test; stale peak cleared; IPv6 host lookup works (compressed forms), NXDOMAIN/private IPs get honest errors instead of fake success, AAAA fallback; history header wraps on phones (Export/Clear reachable); share/PNG failures show a real error (no fake "+0 ms"); corrupt-history hardening; honest suggestions/verdicts (upload-aware grade); OSM attribution; real online/offline badge; creator page no scroll-jump; privacy text corrected; favicon + PWA manifest added.
 - Improvements: live Ping → Download → Upload phase steps, count-up final number + ring completion glow (reduced-motion safe), plain-language verdict line, history best/average stats, R key to re-run, aria-live/progressbar/aria-pressed, safe-area bottom nav.

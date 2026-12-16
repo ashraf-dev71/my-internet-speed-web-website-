@@ -20,6 +20,7 @@ export const HostCheckerLeafletView: React.FC<HostCheckerLeafletViewProps> = ({ 
   const [deviceInfo, setDeviceInfo] = useState<DeviceDiagnostics | null>(null);
 
   const searchSeqRef = useRef(0);
+  const hasSearchedRef = useRef(false);
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const markerRef = useRef<L.Marker | null>(null);
@@ -32,7 +33,7 @@ export const HostCheckerLeafletView: React.FC<HostCheckerLeafletViewProps> = ({ 
 
   // Set default lookup to user's current network
   useEffect(() => {
-    if (userNetwork && !lookupResult && !searchInput) {
+    if (userNetwork && !lookupResult && !searchInput && !hasSearchedRef.current) {
       setLookupResult({
         query: userNetwork.ip,
         resolvedIp: userNetwork.ip,
@@ -173,14 +174,17 @@ export const HostCheckerLeafletView: React.FC<HostCheckerLeafletViewProps> = ({ 
     if (!queryToSearch.trim()) return;
 
     const seq = ++searchSeqRef.current;
+    hasSearchedRef.current = true;
     setLoading(true);
     setError(null);
+    setLookupResult(null); // clear stale panels/map pin from previous lookup
 
     try {
       const result = await lookupHost(queryToSearch);
       if (seq === searchSeqRef.current) setLookupResult(result);
     } catch (err: any) {
       if (seq === searchSeqRef.current) {
+        setLookupResult(null);
         setError(err.message || 'Failed to resolve host or IP address.');
       }
     } finally {
