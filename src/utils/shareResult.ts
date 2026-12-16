@@ -29,12 +29,17 @@ export function downloadResultCard(r: SpeedTestResult): void {
   if (!ctx) return;
 
   const bg = ctx.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, '#090d16');
-  bg.addColorStop(1, '#0b1e2e');
+  bg.addColorStop(0, '#070b1a');
+  bg.addColorStop(0.55, '#0b1030');
+  bg.addColorStop(1, '#160b2e');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
-  ctx.fillStyle = '#22d3ee';
+  const titleGrad = ctx.createLinearGradient(60, 0, 460, 0);
+  titleGrad.addColorStop(0, '#22d3ee');
+  titleGrad.addColorStop(0.55, '#a78bfa');
+  titleGrad.addColorStop(1, '#f472b6');
+  ctx.fillStyle = titleGrad;
   ctx.font = 'bold 44px system-ui, sans-serif';
   ctx.fillText('⚡ NetPulse', 60, 90);
   const fit = (text: string, maxWidth: number): string => {
@@ -57,7 +62,7 @@ export function downloadResultCard(r: SpeedTestResult): void {
     ctx.fillText(value, x, 375);
   };
   stat(60, 'DOWNLOAD Mbps', r.downloadSpeed.toFixed(1), '#67e8f9');
-  stat(450, 'UPLOAD Mbps', r.uploadSpeed.toFixed(1), '#6ee7b7');
+  stat(450, 'UPLOAD Mbps', r.uploadSpeed.toFixed(1), '#f9a8d4');
   stat(840, 'PING ms', String(r.ping), '#fcd34d');
 
   ctx.fillStyle = '#cbd5e1';

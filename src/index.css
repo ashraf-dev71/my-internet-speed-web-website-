@@ -96,3 +96,66 @@
     animation: neonGlow 2.4s ease-in-out infinite;
   }
 }
+
+/* ===== NetPulse v2.1 aurora neon theme (user-approved prototype) ===== */
+body {
+  background: linear-gradient(160deg, #070b1a, #0b1030 55%, #160b2e);
+  background-attachment: fixed;
+  color: #eef2ff;
+  overflow-x: clip;
+}
+.aurora-bg {
+  background:
+    radial-gradient(560px 300px at 12% 0%, rgba(6,182,212,.35), transparent 60%),
+    radial-gradient(560px 320px at 92% 8%, rgba(236,72,153,.30), transparent 60%),
+    radial-gradient(700px 420px at 50% 110%, rgba(139,92,246,.22), transparent 65%);
+}
+.glass-card {
+  background: rgba(255,255,255,.07);
+  border: 1px solid rgba(255,255,255,.14);
+  border-radius: 14px;
+  backdrop-filter: blur(14px);
+  box-shadow: 0 18px 40px rgba(2,6,23,.35);
+}
+.grad-text {
+  background: linear-gradient(90deg,#22d3ee,#a78bfa,#f472b6);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.grad-btn {
+  background: linear-gradient(90deg,#06b6d4,#8b5cf6,#ec4899);
+  box-shadow: 0 10px 30px rgba(139,92,246,.5);
+  color: #fff;
+}
+.grad-btn:hover { filter: brightness(1.1); }
+.grad-tile { background: linear-gradient(135deg,#06b6d4,#8b5cf6,#ec4899); }
+.ring-glow { filter: drop-shadow(0 0 26px rgba(139,92,246,.55)); }
+.kicker { letter-spacing: .35em; color: #67e8f9; }
+/* Leaflet tiles must not be collapsed by Tailwind preflight img rule */
+.leaflet-container img, img.leaflet-tile { max-width: none !important; }
+@media (pointer: coarse) {
+  button, a, [role="button"] { min-height: 40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Aurora-glass remap for legacy slate panels on every surface
+   (history / host checker / creator / privacy / guide / menu). */
+.bg-slate-900\/60, .bg-slate-900\/80, .bg-slate-900\/90,
+.bg-slate-950\/60, .bg-slate-950\/70, .bg-slate-950\/80,
+.bg-white\/\[0\.02\], .bg-white\/\[0\.03\], .bg-white\/\[0\.04\], .bg-white\/\[0\.05\] {
+  background-color: rgba(255,255,255,.07) !important;
+  backdrop-filter: blur(14px);
+}
+.bg-slate-950, .bg-slate-900 { background-color: rgba(10,15,38,.82) !important; }
+.bg-slate-800, .bg-slate-800\/90 { background-color: rgba(255,255,255,.09) !important; }
+.border-slate-800, .border-slate-800\/80, .border-slate-700, .border-slate-700\/60 {
+  border-color: rgba(255,255,255,.14) !important;
+}
+.hover\:bg-slate-700:hover, .hover\:bg-slate-800:hover { background-color: rgba(139,92,246,.25) !important; }
+.hover\:border-slate-700:hover { border-color: rgba(167,139,250,.55) !important; }

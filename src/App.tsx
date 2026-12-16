@@ -14,6 +14,7 @@ import { StickyBottomNav } from './components/StickyBottomNav';
 import { TopCornerMenu } from './components/TopCornerMenu';
 import { PrivacyPageView } from './components/PrivacyPageView';
 import { GitHubGuidePageView } from './components/GitHubGuidePageView';
+import { APP_VERSION_LABEL } from './version';
 
 const STORAGE_KEY = 'speedtest_network_history_v1';
 
@@ -33,7 +34,7 @@ class ErrorBoundary extends React.Component<
           <p className="text-xs text-slate-400 mt-1">Your saved history is untouched. Reload to continue.</p>
           <button
             onClick={() => window.location.reload()}
-            className="mt-4 px-5 py-2 rounded-full bg-cyan-500 text-slate-950 text-xs font-bold"
+            className="grad-btn mt-4 px-5 py-2 rounded-full text-xs font-bold"
           >
             Reload NetPulse
           </button>
@@ -107,31 +108,31 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#090d16] text-slate-100 flex flex-col font-sans selection:bg-cyan-500/30 selection:text-cyan-200 relative overflow-x-hidden">
+    <div className="min-h-screen text-slate-100 flex flex-col font-sans selection:bg-violet-500/40 selection:text-white relative overflow-x-clip" style={{background:'linear-gradient(160deg,#070b1a,#0b1030 55%,#160b2e)'}}>
       
       {/* Ambient Soft Glow Background */}
-      <div className="fixed inset-0 pointer-events-none z-0">
-        <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[600px] h-[400px] bg-gradient-to-b from-cyan-500/10 via-blue-500/5 to-transparent rounded-full blur-3xl opacity-70" />
-      </div>
+      <div className="aurora-bg fixed inset-0 pointer-events-none z-0" aria-hidden="true" />
 
       {/* Top Application Header */}
-      <header className="sticky top-0 z-40 w-full bg-[#090d16]/80 backdrop-blur-xl border-b border-white/[0.06]">
-        <div className="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between">
+      <header className="sticky top-0 z-40 w-full bg-[#0a0f26]/70 backdrop-blur-xl border-b border-white/[0.1]">
+        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
           
           {/* Logo and Brand */}
           <div 
             onClick={() => setActiveTab('speedtest')}
             className="flex items-center gap-2.5 cursor-pointer group"
           >
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-cyan-400 to-blue-500 p-0.5 shadow-md shadow-cyan-500/20 group-hover:scale-105 transition-transform">
-              <div className="w-full h-full rounded-[10px] bg-[#090d16] flex items-center justify-center text-cyan-400">
-                <Zap className="w-4 h-4 fill-current" />
-              </div>
+            <div className="grad-tile w-[38px] h-[38px] rounded-[11px] flex items-center justify-center text-white shadow-lg shadow-violet-500/40 group-hover:scale-105 transition-transform">
+              <Zap className="w-5 h-5 fill-current" />
             </div>
             <div>
-              <h1 className="text-base font-bold tracking-tight text-slate-100 flex items-center gap-1.5">
-                <span>Net</span><span className="text-cyan-400">Pulse</span>
+              <h1 className="text-base font-extrabold tracking-tight text-white leading-tight">
+                Net<span className="grad-text">Pulse</span>
+                <span className="ml-2 text-[10px] font-mono font-semibold text-cyan-300 align-middle">LIVE · {APP_VERSION_LABEL}</span>
               </h1>
+              <p className="text-[11px] text-slate-400 leading-tight">
+                {userNetwork ? `${userNetwork.city && userNetwork.city !== 'Unknown' ? userNetwork.city : userNetwork.country || 'Online'} · Cloudflare edge` : 'Detecting network…'}
+              </p>
             </div>
           </div>
 
@@ -152,7 +153,7 @@ export default function App() {
       </header>
 
       {/* Main Content Area (with pb-28 bottom padding so content is never hidden behind sticky nav) */}
-      <main className="flex-1 w-full max-w-5xl mx-auto py-6 sm:py-8 pb-28 sm:pb-32">
+      <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto py-6 sm:py-8 pb-28 sm:pb-32">
         <ErrorBoundary key={activeTab}>
         {activeTab === 'speedtest' && (
           <div className="animate-fadeIn">
@@ -217,7 +218,7 @@ export default function App() {
             href="https://github.com/ashraf-dev71"
             target="_blank"
             rel="noreferrer"
-            className="text-cyan-400 hover:underline"
+            className="text-fuchsia-300 hover:underline"
           >
             GitHub
           </a>

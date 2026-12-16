@@ -174,3 +174,18 @@ export function overallGrade(input: {
 export function round1(n: number): number {
   return Number.isFinite(n) ? Math.round(n * 10) / 10 : 0;
 }
+
+/**
+ * Speedometer ring fill (0..1) from a REAL measured Mbps value.
+ * Piecewise scale matching the dial markers (0/10/50/100/250/500+).
+ * Idle/invalid speed is an honest empty ring, never an idle animation.
+ */
+export function ringRatio(speedMbps: number, maxScale = 500): number {
+  if (!Number.isFinite(speedMbps) || speedMbps <= 0) return 0;
+  if (speedMbps <= 10) return (speedMbps / 10) * 0.2;
+  if (speedMbps <= 50) return 0.2 + ((speedMbps - 10) / 40) * 0.25;
+  if (speedMbps <= 100) return 0.45 + ((speedMbps - 50) / 50) * 0.22;
+  if (speedMbps <= 250) return 0.67 + ((speedMbps - 100) / 150) * 0.2;
+  const scale = Number.isFinite(maxScale) && maxScale > 250 ? maxScale : 500;
+  return Math.min(1, 0.87 + ((speedMbps - 250) / (scale - 250)) * 0.13);
+}

@@ -1,5 +1,6 @@
 import React, { useMemo, useEffect, useState } from 'react';
 import { SpeedTestStage } from '../types';
+import { ringRatio } from '../utils/speedMath';
 import { Volume2, VolumeX, ArrowDown, ArrowUp, Activity } from 'lucide-react';
 
 interface SpeedometerProps {
@@ -34,23 +35,15 @@ export const Speedometer: React.FC<SpeedometerProps> = ({
 
   const effectivePeak = safePeak > 0 ? safePeak : internalPeak;
 
-  // Calculate sweep percentage (0 to 1) for 260 degrees arc
-  const sweepRatio = useMemo(() => {
-    if (safeSpeed <= 0) return 0;
-    if (safeSpeed <= 10) return (safeSpeed / 10) * 0.2;
-    if (safeSpeed <= 50) return 0.2 + ((safeSpeed - 10) / 40) * 0.25;
-    if (safeSpeed <= 100) return 0.45 + ((safeSpeed - 50) / 50) * 0.22;
-    if (safeSpeed <= 250) return 0.67 + ((safeSpeed - 100) / 150) * 0.2;
-    const scale = Number.isFinite(maxScale) && maxScale > 250 ? maxScale : 500;
-    return Math.min(1, 0.87 + ((safeSpeed - 250) / (scale - 250)) * 0.13);
-  }, [safeSpeed, maxScale]);
+  // Ring fill from the REAL measured speed only (idle = empty ring).
+  const sweepRatio = useMemo(() => ringRatio(safeSpeed, maxScale), [safeSpeed, maxScale]);
 
   // Stage presentation config
   const config = useMemo(() => {
     switch (stage) {
       case 'ping':
         return {
-          label: 'Measuring Latency',
+          label: 'PING · Measuring Latency',
           color: '#fbbf24',
           glow: 'rgba(251, 191, 36, 0.25)',
           gradId: 'amberGrad',
@@ -59,28 +52,28 @@ export const Speedometer: React.FC<SpeedometerProps> = ({
         };
       case 'download':
         return {
-          label: 'Downloading',
-          color: '#06b6d4',
-          glow: 'rgba(6, 182, 212, 0.28)',
-          gradId: 'cyanGrad',
+          label: 'DOWNLOAD',
+          color: '#8b5cf6',
+          glow: 'rgba(139, 92, 246, 0.45)',
+          gradId: 'auroraGrad',
           Icon: ArrowDown,
-          textColor: 'text-cyan-400',
+          textColor: 'text-cyan-300',
         };
       case 'upload':
         return {
-          label: 'Uploading',
-          color: '#10b981',
-          glow: 'rgba(16, 185, 129, 0.28)',
-          gradId: 'emeraldGrad',
+          label: 'UPLOAD',
+          color: '#ec4899',
+          glow: 'rgba(236, 72, 153, 0.4)',
+          gradId: 'auroraGradRev',
           Icon: ArrowUp,
-          textColor: 'text-emerald-400',
+          textColor: 'text-pink-300',
         };
       case 'completed':
         return {
-          label: 'Finished',
+          label: 'DOWNLOAD · Finished',
           color: '#8b5cf6',
           glow: 'rgba(139, 92, 246, 0.22)',
-          gradId: 'purpleGrad',
+          gradId: 'auroraGrad',
           Icon: null,
           textColor: 'text-purple-400',
         };
@@ -88,8 +81,8 @@ export const Speedometer: React.FC<SpeedometerProps> = ({
         return {
           label: 'Ready to Test',
           color: '#38bdf8',
-          glow: 'rgba(56, 189, 248, 0.1)',
-          gradId: 'idleGrad',
+          glow: 'rgba(139, 92, 246, 0.25)',
+          gradId: 'auroraGrad',
           Icon: null,
           textColor: 'text-slate-400',
         };
@@ -98,7 +91,7 @@ export const Speedometer: React.FC<SpeedometerProps> = ({
 
   // SVG Geometry for a 260-degree circle arc
   const radius = 145;
-  const strokeWidth = 10;
+  const strokeWidth = 16;
   const circumference = 2 * Math.PI * radius; // ~911
   const arcLength = (260 / 360) * circumference; // ~658
   const strokeDashoffset = arcLength * (1 - sweepRatio);
@@ -130,7 +123,7 @@ export const Speedometer: React.FC<SpeedometerProps> = ({
         <button
           onClick={onToggleSound}
           id="btn-toggle-sound"
-          className="absolute -top-2 right-4 z-20 p-2 rounded-full text-slate-400 hover:text-slate-200 hover:bg-white/5 transition-all"
+          className="absolute -top-2 right-4 z-20 p-2.5 min-h-[40px] min-w-[40px] rounded-full glass-card text-slate-400 hover:text-slate-200 hover:bg-white/5 transition-all"
           title={isSoundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
           aria-label={isSoundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
         >
@@ -143,7 +136,7 @@ export const Speedometer: React.FC<SpeedometerProps> = ({
       )}
 
       {/* Main Circular Speed Hub */}
-      <div className="relative w-[300px] h-[300px] sm:w-[360px] sm:h-[360px] flex items-center justify-center">
+      <div className="ring-glow relative w-[300px] h-[300px] sm:w-[380px] sm:h-[380px] max-w-[92vw] aspect-square flex items-center justify-center">
 
         {/* Soft Ambient Dynamic Glow */}
         <div
@@ -165,6 +158,16 @@ export const Speedometer: React.FC<SpeedometerProps> = ({
               <stop offset="0%" stopColor="#38bdf8" />
               <stop offset="50%" stopColor="#06b6d4" />
               <stop offset="100%" stopColor="#0284c7" />
+            </linearGradient>
+            <linearGradient id="auroraGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#06b6d4" />
+              <stop offset="52%" stopColor="#8b5cf6" />
+              <stop offset="100%" stopColor="#ec4899" />
+            </linearGradient>
+            <linearGradient id="auroraGradRev" x1="100%" y1="100%" x2="0%" y2="0%">
+              <stop offset="0%" stopColor="#ec4899" />
+              <stop offset="52%" stopColor="#8b5cf6" />
+              <stop offset="100%" stopColor="#06b6d4" />
             </linearGradient>
             <linearGradient id="emeraldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
               <stop offset="0%" stopColor="#34d399" />
@@ -198,7 +201,7 @@ export const Speedometer: React.FC<SpeedometerProps> = ({
             cy="180"
             r={radius}
             fill="none"
-            stroke="rgba(255, 255, 255, 0.05)"
+            stroke="rgba(255, 255, 255, 0.12)"
             strokeWidth={strokeWidth}
             strokeLinecap="round"
             strokeDasharray={`${arcLength} ${circumference}`}
@@ -268,6 +271,8 @@ export const Speedometer: React.FC<SpeedometerProps> = ({
           })}
         </svg>
 
+        {/* Inner dark hub */}
+        <div className="absolute inset-[13%] rounded-full bg-[#0a0f26]/90 border border-white/[0.08] pointer-events-none" aria-hidden="true" />
         {/* Center Minimal Display */}
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none z-10">
 
@@ -283,7 +288,7 @@ export const Speedometer: React.FC<SpeedometerProps> = ({
 
           {/* Huge Clean Speed Number */}
           <div className="flex items-baseline justify-center tracking-tight font-extrabold text-white font-num leading-none my-1">
-            <span className="text-5xl sm:text-6xl drop-shadow-sm">
+            <span className="text-6xl sm:text-7xl drop-shadow-sm">
               {safeSpeed > 0 ? (safeSpeed >= 100 ? safeSpeed.toFixed(0) : safeSpeed.toFixed(1)) : '0'}
             </span>
           </div>

@@ -10,6 +10,10 @@
 
 ---
 
+## ✨ v2.1.0 — Modern cool aurora redesign
+
+Dark neon aurora theme (cyan → violet → pink), glowing conic speedometer ring driven only by the real measured speed, glass stat cards, gradient Start button and glass bottom nav across every page (history, host checker, creator, privacy, guide). Measurement engine, history key and all features unchanged; version is single-sourced from `package.json`.
+
 ## 🌟 Highlights & Features
 
 - 🏎️ **Real measured speed test (v2.0)**: Download/upload are measured from actual bytes transferred to/from Cloudflare's anycast speed endpoints over parallel streams — no simulated bytes, estimated ratios, or fallback values. If measurement fails, the test says so.

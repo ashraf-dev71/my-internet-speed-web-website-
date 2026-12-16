@@ -2,7 +2,7 @@
 import assert from 'node:assert';
 import {
   median, jitterFromSamples, lossPercent, mbps,
-  sustainedMbps, rollingMbps, bufferbloatGrade, overallGrade,
+  sustainedMbps, rollingMbps, bufferbloatGrade, overallGrade, ringRatio,
 } from '../src/utils/speedMath.ts';
 
 let passed = 0;
@@ -126,4 +126,31 @@ check('sanitizeHistory drops corrupt entries, keeps old-format', () => {
   assert.deepEqual(sanitizeHistory('not-array'), []);
   assert.deepEqual(sanitizeHistory(null), []);
 });
-console.log(`\n${passed} tests passed (incl. v2.0.1 regressions)`);
+check('ringRatio from real speed only (idle/invalid = empty ring)', () => {
+  assert.equal(ringRatio(0), 0);
+  assert.equal(ringRatio(-5), 0);
+  assert.equal(ringRatio(NaN), 0);
+  approx(ringRatio(10), 0.2); approx(ringRatio(50), 0.45);
+  approx(ringRatio(100), 0.67); approx(ringRatio(250), 0.87);
+  approx(ringRatio(500), 1); assert.equal(ringRatio(5000), 1);
+  assert.ok(ringRatio(30) > ringRatio(20));
+});
+check('v2.1 aurora redesign: tokens, controls, no fake values', async () => {
+  const fs = await import('node:fs');
+  const read = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  const css = read('src/index.css'), app = read('src/App.tsx'),
+        view = read('src/components/SpeedTestView.tsx'),
+        meter = read('src/components/Speedometer.tsx'),
+        pkg = JSON.parse(read('package.json'));
+  for (const tok of ['#070b1a','#0b1030','#160b2e','rgba(6,182,212,.35)','rgba(236,72,153,.30)','.glass-card','.grad-btn','prefers-reduced-motion','pointer-events'])
+    assert.ok(css.includes(tok) || app.includes(tok), `missing token ${tok}`);
+  assert.ok(view.includes('How fast are') && view.includes('INTERNET SPEED'));
+  assert.ok(meter.includes('ringRatio(safeSpeed') && meter.includes('auroraGrad'));
+  for (const id of ['btn-speedtest-toggle','btn-mode-','btn-share-result','btn-download-card','btn-refresh-network'])
+    assert.ok(view.includes(id), `control missing ${id}`);
+  assert.equal(pkg.version, '2.1.0');
+  assert.ok(app.includes('APP_VERSION_LABEL'));
+  assert.ok(!/Math\.random/.test(css + app + view + meter));
+  assert.ok(!view.includes('248') && !meter.includes('248')); // prototype sample not shipped
+});
+console.log(`\n${passed} tests passed (incl. v2.1 redesign regressions)`);
