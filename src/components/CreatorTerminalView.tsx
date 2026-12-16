@@ -41,8 +41,10 @@ export const CreatorTerminalView: React.FC = () => {
 
   const terminalEndRef = useRef<HTMLDivElement | null>(null);
 
+  const firstRenderRef = useRef(true);
   useEffect(() => {
-    terminalEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (firstRenderRef.current) { firstRenderRef.current = false; return; }
+    terminalEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [commandHistory]);
 
   const copyToClipboard = async (text: string, field: string) => {
@@ -176,9 +178,9 @@ export const CreatorTerminalView: React.FC = () => {
         <div className="h-10 bg-slate-900/90 border-b border-slate-800/80 px-4 flex items-center justify-between select-none">
           {/* Traffic Lights */}
           <div className="flex items-center gap-2">
-            <div className="w-3 h-3 rounded-full bg-[#ff5f56] border border-[#e0443e] cursor-pointer hover:opacity-80 transition-opacity" />
-            <div className="w-3 h-3 rounded-full bg-[#ffbd2e] border border-[#dea123] cursor-pointer hover:opacity-80 transition-opacity" />
-            <div className="w-3 h-3 rounded-full bg-[#27c93f] border border-[#1aab29] cursor-pointer hover:opacity-80 transition-opacity" />
+            <div className="w-3 h-3 rounded-full bg-[#ff5f56] border border-[#e0443e]" />
+            <div className="w-3 h-3 rounded-full bg-[#ffbd2e] border border-[#dea123]" />
+            <div className="w-3 h-3 rounded-full bg-[#27c93f] border border-[#1aab29]" />
           </div>
 
           {/* Window Title */}

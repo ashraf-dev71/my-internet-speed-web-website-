@@ -1,4 +1,4 @@
-import { SpeedTestResult } from '../types';
+import type { SpeedTestResult } from '../types';
 
 export function shareText(r: SpeedTestResult): string {
   const lines = [
@@ -9,7 +9,7 @@ export function shareText(r: SpeedTestResult): string {
   ];
   if (r.bufferbloatGrade) {
     lines.push(
-      `🎮 Bufferbloat: grade ${r.bufferbloatGrade} (+${r.bufferbloatDelta ?? 0} ms under load)`
+      r.bufferbloatDelta !== null && r.bufferbloatDelta !== undefined ? `🎮 Bufferbloat: grade ${r.bufferbloatGrade} (+${r.bufferbloatDelta} ms under load)` : `🎮 Bufferbloat: grade ${r.bufferbloatGrade}`
     );
   }
   lines.push(`🏆 Overall grade: ${r.grade}`);
@@ -19,14 +19,14 @@ export function shareText(r: SpeedTestResult): string {
 }
 
 /** Canvas-generated PNG result card (no external libraries). */
-export function downloadResultCard(r: SpeedTestResult): void {
+export function downloadResultCard(r: SpeedTestResult): boolean {
   const W = 1200;
   const H = 630;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+  if (!ctx) return false;
 
   const bg = ctx.createLinearGradient(0, 0, W, H);
   bg.addColorStop(0, '#070b1a');
@@ -70,7 +70,7 @@ export function downloadResultCard(r: SpeedTestResult): void {
   const extras: string[] = [`Jitter ${r.jitter} ms`];
   if (r.packetLoss !== undefined) extras.push(`Loss ${r.packetLoss}%`);
   if (r.bufferbloatGrade) {
-    extras.push(`Bufferbloat ${r.bufferbloatGrade} (+${r.bufferbloatDelta ?? 0} ms)`);
+    extras.push(r.bufferbloatDelta !== null && r.bufferbloatDelta !== undefined ? `Bufferbloat ${r.bufferbloatGrade} (+${r.bufferbloatDelta} ms)` : `Bufferbloat ${r.bufferbloatGrade}`);
   }
   extras.push(`Grade ${r.grade}`);
   ctx.fillText(fit(extras.join('   •   '), W - 120), 60, 480);
@@ -79,12 +79,13 @@ export function downloadResultCard(r: SpeedTestResult): void {
   ctx.font = '24px system-ui, sans-serif';
   ctx.fillText('net-pulse.ashraf-dev71.tech — real measured test, no estimates', 60, 560);
 
+  let started = false;
   canvas.toBlob((blob) => {
     if (!blob) return;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    const when = Number.isFinite(r.timestamp) && r.timestamp > 0
+    const when = Number.isFinite(r.timestamp) && r.timestamp > 0 && r.timestamp < 4102444800000
       ? new Date(r.timestamp).toISOString().split('T')[0]
       : 'result';
     a.download = `netpulse-result-${when}.png`;
@@ -94,4 +95,6 @@ export function downloadResultCard(r: SpeedTestResult): void {
     // Revoking immediately can cancel the download in some browsers.
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   }, 'image/png');
+  started = true;
+  return started;
 }

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { UserNetworkInfo, SpeedTestMetrics, SpeedTestResult, SpeedTestStage, ActiveTab, TestMode } from '../types';
 import { SpeedTestEngine, MODE_CONFIG } from '../utils/speedTestEngine';
-import { bufferbloatVerdict } from '../utils/speedMath';
+import { bufferbloatVerdict, verdictLine } from '../utils/speedMath';
 import { shareText, downloadResultCard } from '../utils/shareResult';
 import { soundFX } from '../utils/audioEffects';
 import { TEST_SERVER } from '../utils/networkUtils';
@@ -72,6 +72,7 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
     }
   });
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [shareError, setShareError] = useState<string | null>(null);
 
   const engineRef = useRef<SpeedTestEngine | null>(null);
   const prevStageRef = useRef<SpeedTestStage>('idle');
@@ -114,10 +115,13 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
       const t = e.target as HTMLElement | null;
       const tag = t?.tagName;
       // Buttons activate on Space keyup: handling it here too toggled twice.
-      if (e.code === 'Space' && !e.repeat && tag !== 'INPUT' && tag !== 'TEXTAREA'
-        && tag !== 'BUTTON' && tag !== 'SELECT' && tag !== 'A' && !t?.isContentEditable) {
+      const editable = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t?.isContentEditable;
+      if (e.code === 'Space' && !e.repeat && !editable && tag !== 'BUTTON' && tag !== 'A') {
         e.preventDefault();
         toggleTest();
+      } else if (e.code === 'KeyR' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !editable
+        && (stage === 'idle' || stage === 'completed')) {
+        toggleTest(); // R = run / re-run (never hijacks Ctrl+R reload)
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -214,6 +218,9 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
           : 0;
 
   const isTesting = stage !== 'idle' && stage !== 'completed';
+  // During a test, cards show ONLY live values — previous result used to
+  // show through as if live. After finish/idle it is the retained result.
+  const prev = !isTesting ? latestResult : null;
 
   return (
     <div className="w-full max-w-5xl mx-auto flex flex-col items-center gap-4 px-4">
@@ -246,6 +253,7 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
               key={m}
               id={`btn-mode-${m}`}
               disabled={isTesting}
+              aria-pressed={mode === m}
               onClick={() => setMode(m)}
               className={`px-5 py-2.5 min-h-[40px] rounded-full text-xs font-semibold capitalize transition-all disabled:opacity-50 ${
                 mode === m ? 'grad-btn font-bold' : 'text-slate-300 hover:text-white'
@@ -281,7 +289,7 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
           {mode === 'quick'
             ? 'Quick: ~10 seconds, 3 download + 2 upload streams.'
             : 'Full: ~18 seconds, 4 download + 3 upload streams, most accurate.'}{' '}
-          Data used: {MODE_CONFIG[mode].estimateMB}.
+          Data used: {MODE_CONFIG[mode].estimateMB} (counted payload; actual wire data can be slightly higher).
           {(() => {
             const conn = (navigator as any).connection;
             if (conn?.saveData) return ' ⚠️ Data Saver is on — this test will use mobile data.';
@@ -290,23 +298,42 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
           })()}
         </p>
         <span className="text-xs text-slate-500 flex items-center gap-1.5">
-          Press <kbd className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.08] text-[10px] text-slate-300 font-mono">Space</kbd> to {isTesting ? 'stop' : 'start'}
+          Press <kbd className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.08] text-[10px] text-slate-300 font-mono">Space</kbd> to {isTesting ? 'stop' : 'start'} · <kbd className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.08] text-[10px] text-slate-300 font-mono">R</kbd> to re-run
         </span>
       </div>
 
-      {/* Sleek Progress Bar (Only during testing) */}
-      {isTesting && (
-        <div className="w-full max-w-md bg-white/[0.05] rounded-full h-1.5 overflow-hidden">
-          <div
-            className="h-full bg-gradient-to-r from-cyan-400 via-violet-500 to-pink-500 rounded-full transition-all duration-200"
-            style={{ width: `${metrics.progress}%` }}
-          />
+      {/* Phase steps + progress (below Start: above-fold order preserved) */}
+      {(isTesting || stage === 'completed') && (
+        <div className="w-full max-w-md flex flex-col items-center gap-2" aria-live="polite">
+          <ol className="flex items-center gap-1.5 text-[11px] font-semibold">
+            {(['ping', 'download', 'upload'] as const).map((ph, i) => {
+              const order = ['ping', 'download', 'upload'];
+              const cur = stage === 'completed' ? 3 : order.indexOf(stage);
+              const state = i < cur ? 'done' : i === cur ? 'active' : 'todo';
+              return (
+                <li key={ph} className="flex items-center gap-1.5">
+                  {i > 0 && <span className="w-5 h-px bg-white/20" aria-hidden="true" />}
+                  <span aria-current={state === 'active' ? 'step' : undefined}
+                    className={`px-2.5 py-1 rounded-full capitalize ${state === 'active' ? 'grad-btn' : state === 'done' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/[0.06] text-slate-400'}`}>
+                    {state === 'done' ? '✓ ' : ''}{ph}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+          {isTesting && (
+            <div className="w-full bg-white/[0.05] rounded-full h-1.5 overflow-hidden" role="progressbar"
+              aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(metrics.progress)} aria-label="Test progress">
+              <div className="h-full bg-gradient-to-r from-cyan-400 via-violet-500 to-pink-500 rounded-full transition-all duration-200"
+                style={{ width: `${metrics.progress}%` }} />
+            </div>
+          )}
         </div>
       )}
 
       {/* Error Message */}
       {errorMessage && (
-        <div className="w-full p-3 bg-rose-500/10 border border-rose-500/30 rounded-xl text-rose-300 text-xs text-center flex flex-col items-center gap-2">
+        <div role="alert" className="w-full p-3 bg-rose-500/10 border border-rose-500/30 rounded-xl text-rose-300 text-xs text-center flex flex-col items-center gap-2">
           <span>{errorMessage}</span>
           <button
             id="btn-retry-test"
@@ -332,11 +359,11 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
             <span>Ping</span>
           </div>
           <div className="text-2xl sm:text-3xl font-bold text-slate-100 font-num">
-            {metrics.ping > 0 ? metrics.ping : latestResult ? latestResult.ping : '--'}
+            {metrics.ping > 0 ? metrics.ping : prev ? prev.ping : '--'}
             <span className="text-xs font-normal text-slate-400 ml-1">ms</span>
           </div>
           <span className="text-[11px] text-slate-500 mt-0.5 font-num">
-            jitter {metrics.jitter > 0 ? metrics.jitter : latestResult ? latestResult.jitter : '--'} ms
+            jitter {metrics.jitter > 0 ? metrics.jitter : prev ? prev.jitter : '--'} ms
           </span>
         </div>
 
@@ -351,11 +378,11 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
             <span>Download</span>
           </div>
           <div className="text-2xl sm:text-3xl font-bold text-cyan-300 font-num">
-            {metrics.downloadSpeed > 0 ? metrics.downloadSpeed.toFixed(1) : latestResult ? latestResult.downloadSpeed.toFixed(1) : '--'}
+            {metrics.downloadSpeed > 0 ? metrics.downloadSpeed.toFixed(1) : prev ? prev.downloadSpeed.toFixed(1) : '--'}
             <span className="text-xs font-normal text-slate-400 ml-1">Mbps</span>
           </div>
           <span className="text-[11px] text-slate-500 mt-0.5 font-num">
-            {metrics.bytesDownloaded > 0 ? `${(metrics.bytesDownloaded / (1024 * 1024)).toFixed(1)} MB` : latestResult?.bytesDownloaded ? `${(latestResult.bytesDownloaded / (1024 * 1024)).toFixed(1)} MB` : '0 MB'}
+            {metrics.bytesDownloaded > 0 ? `${(metrics.bytesDownloaded / (1024 * 1024)).toFixed(1)} MB` : prev?.bytesDownloaded ? `${(prev.bytesDownloaded / (1024 * 1024)).toFixed(1)} MB` : '0 MB'}
           </span>
         </div>
 
@@ -370,11 +397,11 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
             <span>Upload</span>
           </div>
           <div className="text-2xl sm:text-3xl font-bold text-emerald-300 font-num">
-            {metrics.uploadSpeed > 0 ? metrics.uploadSpeed.toFixed(1) : latestResult ? latestResult.uploadSpeed.toFixed(1) : '--'}
+            {metrics.uploadSpeed > 0 ? metrics.uploadSpeed.toFixed(1) : prev ? prev.uploadSpeed.toFixed(1) : '--'}
             <span className="text-xs font-normal text-slate-400 ml-1">Mbps</span>
           </div>
           <span className="text-[11px] text-slate-500 mt-0.5 font-num">
-            {metrics.bytesUploaded > 0 ? `${(metrics.bytesUploaded / (1024 * 1024)).toFixed(1)} MB` : latestResult?.bytesUploaded ? `${(latestResult.bytesUploaded / (1024 * 1024)).toFixed(1)} MB` : '0 MB'}
+            {metrics.bytesUploaded > 0 ? `${(metrics.bytesUploaded / (1024 * 1024)).toFixed(1)} MB` : prev?.bytesUploaded ? `${(prev.bytesUploaded / (1024 * 1024)).toFixed(1)} MB` : '0 MB'}
           </span>
         </div>
 
@@ -389,10 +416,10 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
             <span>Rating</span>
           </div>
           <div className="text-2xl sm:text-3xl font-bold text-purple-300">
-            {latestResult ? latestResult.grade : '--'}
+            {prev ? prev.grade : '--'}
           </div>
           <span className="text-[11px] text-slate-500 mt-0.5">
-            {latestResult ? (latestResult.downloadSpeed >= 50 ? 'Fast & Stable' : 'Standard') : 'Pending'}
+            {prev ? verdictLine({ downloadMbps: prev.downloadSpeed, uploadMbps: prev.uploadSpeed, pingMs: prev.ping }).split('.')[0] : isTesting ? 'Measuring…' : 'Pending'}
           </span>
         </div>
 
@@ -422,11 +449,11 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
             <Gauge className="w-3.5 h-3.5 text-amber-400" /><span>Loaded ping</span>
           </div>
           <div className="text-xl sm:text-2xl font-bold text-amber-300 font-num">
-            {metrics.loadedPing !== null ? metrics.loadedPing : latestResult?.loadedPingDownload ?? latestResult?.loadedPingUpload ?? '--'}
+            {metrics.loadedPing !== null ? metrics.loadedPing : prev?.loadedPingDownload ?? prev?.loadedPingUpload ?? '--'}
             <span className="text-xs font-normal text-slate-400 ml-1">ms</span>
           </div>
           <span className="text-[11px] text-slate-500">
-            loss {metrics.packetLoss || latestResult?.packetLoss || 0}%
+            loss {isTesting ? metrics.packetLoss : prev?.packetLoss ?? metrics.packetLoss}%
           </span>
         </div>
         <div className="glass-card p-3 sm:p-4 text-center">
@@ -436,7 +463,7 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
           <div className="text-xl sm:text-2xl font-bold text-slate-200 font-num">
             {(metrics.bytesDownloaded + metrics.bytesUploaded > 0
               ? (metrics.bytesDownloaded + metrics.bytesUploaded) / 1_000_000
-              : latestResult?.dataUsedMB ?? ((latestResult?.bytesDownloaded ?? 0) + (latestResult?.bytesUploaded ?? 0)) / 1_000_000).toFixed(1)}
+              : !isTesting ? (latestResult?.dataUsedMB ?? ((latestResult?.bytesDownloaded ?? 0) + (latestResult?.bytesUploaded ?? 0)) / 1_000_000) : 0).toFixed(1)}
             <span className="text-xs font-normal text-slate-400 ml-1">MB</span>
           </div>
           <span className="text-[11px] text-slate-500">measured bytes</span>
@@ -511,13 +538,12 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
                   Grade {latestResult.grade}
                 </span>
               </div>
-              <p className="text-xs text-slate-400 mt-0.5">
-                {latestResult.bufferbloatGrade
-                  ? bufferbloatVerdict(latestResult.bufferbloatGrade)
-                  : latestResult.downloadSpeed >= 50
-                    ? 'Ultra-fast connection. Ideal for 4K streaming, online gaming & large downloads.'
-                    : 'Stable connection. Good for high-definition streaming and standard browsing.'}
+              <p className="text-xs text-slate-300 mt-0.5">
+                {verdictLine({ downloadMbps: latestResult.downloadSpeed, uploadMbps: latestResult.uploadSpeed, pingMs: latestResult.ping, jitterMs: latestResult.jitter, lossPct: latestResult.packetLoss ?? 0, bufferbloatGrade: latestResult.bufferbloatGrade })}
               </p>
+              {latestResult.bufferbloatGrade && (
+                <p className="text-[11px] text-slate-400 mt-1">{bufferbloatVerdict(latestResult.bufferbloatGrade)}</p>
+              )}
               {previousResult && (
                 <p className="text-[11px] text-slate-500 mt-1 font-mono">
                   vs previous: download {(latestResult.downloadSpeed - previousResult.downloadSpeed) >= 0 ? '+' : ''}
@@ -545,7 +571,7 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
                     } catch (e: any) {
                       // Share sheet failing (not user-cancel) falls back to copy.
                       if (e?.name !== 'AbortError') {
-                        try { await copy(); } catch { setErrorMessage('Could not share or copy the result.'); }
+                        try { await copy(); } catch { setShareError('Could not share or copy the result.'); }
                       }
                     }
                   }}
@@ -555,12 +581,13 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
                 </button>
                 <button
                   id="btn-download-card"
-                  onClick={() => downloadResultCard(latestResult)}
+                  onClick={() => { if (!downloadResultCard(latestResult)) setShareError('Could not create the PNG card in this browser.'); else setShareError(null); }}
                   className="px-4 py-2.5 min-h-[40px] rounded-full bg-white/[0.07] hover:bg-white/[0.1] text-slate-200 text-xs font-semibold flex items-center gap-1.5 border border-white/10 active:scale-95 transition-all"
                 >
                   <ImageDown className="w-3.5 h-3.5" /> Result card PNG
                 </button>
               </div>
+              {shareError && <p role="alert" className="text-[11px] text-rose-300 mt-2">{shareError}</p>}
             </div>
           </div>
 

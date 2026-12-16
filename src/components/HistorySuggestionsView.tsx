@@ -87,24 +87,24 @@ export const HistorySuggestionsView: React.FC<HistorySuggestionsViewProps> = ({
     <div className="w-full max-w-4xl mx-auto flex flex-col gap-6 px-4">
       
       {/* Sub-tabs header */}
-      <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <button
             id="subtab-suggestions"
             onClick={() => setActiveTab('suggestions')}
-            className={`px-4 py-2 rounded-xl text-sm font-semibold transition-colors flex items-center gap-2 ${
+            className={`px-4 py-2.5 min-h-[40px] rounded-xl text-sm font-semibold transition-colors flex items-center gap-2 ${
               activeTab === 'suggestions'
                 ? 'bg-cyan-500/10 text-cyan-400 border border-cyan-500/30'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
             <Sparkles className="w-4 h-4" />
-            <span>Speed Suggestions & Capability</span>
+            <span>Suggestions</span>
           </button>
           <button
             id="subtab-history"
             onClick={() => setActiveTab('history')}
-            className={`px-4 py-2 rounded-xl text-sm font-semibold transition-colors flex items-center gap-2 ${
+            className={`px-4 py-2.5 min-h-[40px] rounded-xl text-sm font-semibold transition-colors flex items-center gap-2 ${
               activeTab === 'history'
                 ? 'bg-cyan-500/10 text-cyan-400 border border-cyan-500/30'
                 : 'text-slate-400 hover:text-slate-200'
@@ -120,7 +120,7 @@ export const HistorySuggestionsView: React.FC<HistorySuggestionsViewProps> = ({
             <button
               id="btn-export-history"
               onClick={handleExportJSON}
-              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-mono flex items-center gap-1.5 border border-slate-700 transition-colors"
+              className="px-3 py-2.5 min-h-[40px] rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-mono flex items-center gap-1.5 border border-slate-700 transition-colors"
               title="Export as JSON"
             >
               <Download className="w-3.5 h-3.5" />
@@ -136,13 +136,13 @@ export const HistorySuggestionsView: React.FC<HistorySuggestionsViewProps> = ({
                     onClearHistory();
                     setIsConfirmingClear(false);
                   }}
-                  className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold transition-colors"
+                  className="px-3 py-2 min-h-[40px] rounded bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold transition-colors"
                 >
                   Yes
                 </button>
                 <button
                   onClick={() => setIsConfirmingClear(false)}
-                  className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] transition-colors"
+                  className="px-3 py-2 min-h-[40px] rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] transition-colors"
                 >
                   No
                 </button>
@@ -151,7 +151,7 @@ export const HistorySuggestionsView: React.FC<HistorySuggestionsViewProps> = ({
               <button
                 id="btn-clear-history"
                 onClick={() => setIsConfirmingClear(true)}
-                className="px-3 py-1.5 rounded-lg bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 text-xs font-mono flex items-center gap-1.5 border border-rose-800/40 transition-colors"
+                className="px-3 py-2.5 min-h-[40px] rounded-lg bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 text-xs font-mono flex items-center gap-1.5 border border-rose-800/40 transition-colors"
                 title="Clear all saved tests"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -305,6 +305,18 @@ export const HistorySuggestionsView: React.FC<HistorySuggestionsViewProps> = ({
             </div>
           ) : (
             <>
+            {history.length >= 1 && (() => {
+              const avg = (k: 'downloadSpeed'|'uploadSpeed'|'ping') => history.reduce((a,h)=>a+h[k],0)/history.length;
+              const best = Math.max(...history.map(h=>h.downloadSpeed));
+              const cell = (label:string,val:string) => (
+                <div className="glass-card p-3 text-center min-w-0"><div className="text-[10px] font-mono uppercase text-slate-400">{label}</div><div className="text-base font-bold font-num text-slate-100 truncate">{val}</div></div>);
+              return (<div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {cell('Best download', `${best.toFixed(1)} Mbps`)}
+                {cell('Avg download', `${avg('downloadSpeed').toFixed(1)} Mbps`)}
+                {cell('Avg upload', `${avg('uploadSpeed').toFixed(1)} Mbps`)}
+                {cell('Avg ping', `${Math.round(avg('ping'))} ms`)}
+              </div>);
+            })()}
             {history.length >= 2 && (() => {
               const pts = [...history].reverse().slice(-20);
               const W = 720, H = 180, PAD = 28;

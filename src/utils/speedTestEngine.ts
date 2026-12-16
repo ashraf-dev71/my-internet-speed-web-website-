@@ -191,6 +191,7 @@ export class SpeedTestEngine {
         isp: options.clientIsp || 'ISP',
         grade: overallGrade({
           downloadMbps: metrics.downloadSpeed,
+          uploadMbps: metrics.uploadSpeed,
           pingMs: metrics.ping,
           jitterMs: metrics.jitter,
           lossPct: metrics.packetLoss,

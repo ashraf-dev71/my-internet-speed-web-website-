@@ -21,13 +21,13 @@ export function evaluateCapabilities(downloadMbps: number, pingMs: number): {
   const isMidPing = pingMs <= 60;
 
   let tierName = 'Broadband Starter';
-  let tierSummary = 'Suitable for casual web browsing, messaging, and SD/HD video.';
+  let tierSummary = downloadMbps >= 4 ? 'Suitable for casual web browsing, messaging, and SD video.' : 'Very slow — messaging and light browsing; video will likely buffer.';
 
   if (downloadMbps >= 250) {
-    tierName = 'Gigabit Ultra-Fast';
+    tierName = 'Ultra-Fast (250+ Mbps)';
     tierSummary = 'Blazing fast connection capable of multi-user 4K/8K streaming, instant game downloads, and pro streaming.';
   } else if (downloadMbps >= 100) {
-    tierName = 'High-Speed Fiber';
+    tierName = 'Very Fast (100+ Mbps)';
     tierSummary = 'Excellent bandwidth for simultaneous 4K streams, seamless video conferences, and rapid cloud sync.';
   } else if (downloadMbps >= 50) {
     tierName = 'Standard High-Speed';
@@ -43,7 +43,7 @@ export function evaluateCapabilities(downloadMbps: number, pingMs: number): {
   // Gaming verdict specifically mentioning Free Fire and competitive games
   let gamingVerdict = '';
   if (isLowPing) {
-    gamingVerdict = `Low Ping (${pingMs} ms): Optimal for competitive gaming like Free Fire, Valorant, BGMI, and CS. Zero jitter lag.`;
+    gamingVerdict = `Low Ping (${pingMs} ms): Optimal for competitive gaming like Free Fire, Valorant, BGMI, and CS. Jitter was not used in this rating — check the test result.`;
   } else if (isMidPing) {
     gamingVerdict = `Moderate Ping (${pingMs} ms): Playable for Free Fire, Roblox, and casual multiplayer. Slight delay in high-tick servers.`;
   } else {
@@ -67,7 +67,7 @@ export function evaluateCapabilities(downloadMbps: number, pingMs: number): {
       category: 'Streaming',
       minDownloadMbps: 25,
       status: downloadMbps >= 25 ? 'optimal' : downloadMbps >= 15 ? 'adequate' : 'insufficient',
-      description: downloadMbps >= 25 ? 'Buffer-free 4K Ultra HD at 60 FPS with HDR enabled.' : '1080p HD works fine; 4K may need initial buffering.',
+      description: downloadMbps >= 25 ? 'Enough bandwidth for one 4K stream.' : downloadMbps >= 10 ? '1080p HD should work; 4K will buffer.' : 'Below HD streaming speed; expect buffering.',
       iconName: 'Tv'
     },
     {
@@ -76,8 +76,8 @@ export function evaluateCapabilities(downloadMbps: number, pingMs: number): {
       category: 'Work & Calls',
       minDownloadMbps: 5,
       maxPingMs: 80,
-      status: (downloadMbps >= 5 && pingMs <= 80) ? 'optimal' : 'adequate',
-      description: 'Crystal clear video and voice without choppy dropouts.',
+      status: (downloadMbps >= 5 && pingMs <= 80) ? 'optimal' : (downloadMbps >= 2 && pingMs <= 150) ? 'adequate' : 'insufficient',
+      description: downloadMbps >= 5 ? 'HD video calls should be smooth.' : downloadMbps >= 2 ? 'SD video calls may work; HD will struggle.' : 'Too slow for reliable video calls.',
       iconName: 'Video'
     },
     {
@@ -94,8 +94,8 @@ export function evaluateCapabilities(downloadMbps: number, pingMs: number): {
       name: 'Web Browsing, Music & Social Media',
       category: 'Browsing',
       minDownloadMbps: 3,
-      status: downloadMbps >= 3 ? 'optimal' : 'adequate',
-      description: 'Instant webpage loads, seamless social media feeds, and lossless audio streaming.',
+      status: downloadMbps >= 3 ? 'optimal' : downloadMbps >= 1 ? 'adequate' : 'insufficient',
+      description: downloadMbps >= 3 ? 'Web pages and music streaming should load quickly.' : downloadMbps >= 1 ? 'Browsing works, but image-heavy pages will be slow.' : 'Very slow browsing; pages may time out.',
       iconName: 'Globe'
     },
     {
@@ -104,7 +104,7 @@ export function evaluateCapabilities(downloadMbps: number, pingMs: number): {
       category: 'Work & Calls',
       minDownloadMbps: 30,
       status: downloadMbps >= 50 ? 'optimal' : downloadMbps >= 20 ? 'adequate' : 'insufficient',
-      description: downloadMbps >= 50 ? 'Supports 8+ simultaneous devices without congestion.' : 'Supports 2-4 devices comfortably.',
+      description: downloadMbps >= 50 ? 'Supports many simultaneous devices.' : downloadMbps >= 20 ? 'Supports a few devices for HD video.' : 'One or two devices at a time for video.',
       iconName: 'Smartphone'
     }
   ];

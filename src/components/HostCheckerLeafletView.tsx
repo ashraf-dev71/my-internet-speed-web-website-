@@ -84,7 +84,8 @@ export const HostCheckerLeafletView: React.FC<HostCheckerLeafletViewProps> = ({ 
       // Dark style tile layer (OpenStreetMap with dark CSS filter)
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
-        className: 'map-tiles-dark'
+        className: 'map-tiles-dark',
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors'
       }).addTo(map);
 
       // Attribution
@@ -130,20 +131,7 @@ export const HostCheckerLeafletView: React.FC<HostCheckerLeafletViewProps> = ({ 
       markerRef.current = marker;
     }
 
-    // Accuracy Circle
-    if (circleRef.current) {
-      circleRef.current.remove();
-      circleRef.current = null;
-    }
     if (!hasCoords) return;
-    const circle = L.circle([lat, lng], {
-      radius: 4000,
-      color: '#06b6d4',
-      weight: 1,
-      fillColor: '#06b6d4',
-      fillOpacity: 0.12
-    }).addTo(mapInstanceRef.current);
-    circleRef.current = circle;
 
     // Force size invalidate in case container resized
     setTimeout(() => {
@@ -403,7 +391,7 @@ export const HostCheckerLeafletView: React.FC<HostCheckerLeafletViewProps> = ({ 
             </div>
           </div>
           <span className="flex items-center gap-1 text-[11px] font-mono text-emerald-400 bg-emerald-950/40 border border-emerald-800/40 px-2.5 py-1 rounded-full">
-            <CheckCircle className="w-3.5 h-3.5" /> Online
+            {navigator.onLine ? <><CheckCircle className="w-3.5 h-3.5" /> Online</> : 'Offline'}
           </span>
         </div>
 

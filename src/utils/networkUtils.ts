@@ -127,7 +127,15 @@ export async function fetchUserNetworkInfo(): Promise<UserNetworkInfo> {
 }
 
 const IPV4_RE = /^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/;
-const IPV6_RE = /^(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}$|^::1$|^[0-9a-fA-F]{1,4}::$|^::$/;
+const IPV6_RE = /^(?:(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|(?:[0-9a-fA-F]{1,4}:){1,7}:|(?:[0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|(?:[0-9a-fA-F]{1,4}:){1,5}(?::[0-9a-fA-F]{1,4}){1,2}|(?:[0-9a-fA-F]{1,4}:){1,4}(?::[0-9a-fA-F]{1,4}){1,3}|(?:[0-9a-fA-F]{1,4}:){1,3}(?::[0-9a-fA-F]{1,4}){1,4}|(?:[0-9a-fA-F]{1,4}:){1,2}(?::[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:(?:(?::[0-9a-fA-F]{1,4}){1,6})|:(?:(?::[0-9a-fA-F]{1,4}){1,7}|:)|fe80:(?::[0-9a-fA-F]{0,4}){0,4}%[0-9a-zA-Z]+|::(?:ffff(?::0{1,4})?:)?(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)|(?:[0-9a-fA-F]{1,4}:){1,4}:(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?))$/;
+export const isPrivateIp = (ip: string): boolean => {
+  const v4 = ip.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (v4) { const [a, b] = [+v4[1], +v4[2]];
+    return a === 10 || a === 127 || a === 0 || (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127); }
+  const l = ip.toLowerCase();
+  return l === '::1' || l === '::' || l.startsWith('fe80:') || l.startsWith('fc') || l.startsWith('fd');
+};
 const DOMAIN_RE = /^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$/;
 
 export async function lookupHost(input: string): Promise<HostLookupResult> {
@@ -153,24 +161,39 @@ export async function lookupHost(input: string): Promise<HostLookupResult> {
   let resolvedIp = cleaned;
   const dnsRecords: string[] = [];
 
+  if ((isIpv4 || isIpv6) && isPrivateIp(cleaned)) {
+    throw new Error('That is a private/local IP address — it has no public location or ISP to look up.');
+  }
   if (!isIpv4 && !isIpv6) {
-    try {
-      const dohRes = await fetch(
-        `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(cleaned)}&type=A`,
-        { headers: { Accept: 'application/dns-json' }, signal: timeoutSignal(4000) }
-      );
-      if (dohRes.ok) {
-        const dohData = await dohRes.json();
-        const aRecords = (dohData.Answer || []).filter(
-          (ans: { type: number; data: string }) => ans.type === 1
+    let dohStatus: number | null = null;
+    for (const type of ['A', 'AAAA'] as const) {
+      try {
+        const dohRes = await fetch(
+          `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(cleaned)}&type=${type}`,
+          { headers: { Accept: 'application/dns-json' }, signal: timeoutSignal(4000) }
         );
-        if (aRecords.length > 0) {
-          resolvedIp = aRecords[0].data;
-          aRecords.forEach((ans: { data: string }) => dnsRecords.push(ans.data));
+        if (dohRes.ok) {
+          const dohData = await dohRes.json();
+          if (typeof dohData.Status === 'number') dohStatus = dohData.Status;
+          const want = type === 'A' ? 1 : 28;
+          const recs = (dohData.Answer || []).filter(
+            (ans: { type: number; data: string }) => ans.type === want
+          );
+          if (recs.length > 0) {
+            resolvedIp = recs[0].data;
+            recs.forEach((ans: { data: string }) => dnsRecords.push(ans.data));
+            break;
+          }
         }
-      }
-    } catch {
-      // DoH failed; geo lookup by domain may still work.
+      } catch { /* try next record type */ }
+    }
+    if (dnsRecords.length === 0) {
+      throw new Error(dohStatus === 3
+        ? `Domain not found (NXDOMAIN): ${cleaned} does not exist.`
+        : `Could not resolve ${cleaned} — no A/AAAA records found. Check the spelling.`);
+    }
+    if (isPrivateIp(resolvedIp)) {
+      throw new Error(`${cleaned} resolves to a private/local IP (${resolvedIp}) — no public location to show.`);
     }
   }
 

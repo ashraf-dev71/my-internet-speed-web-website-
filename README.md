@@ -10,6 +10,10 @@
 
 ---
 
+## ✨ v2.2.0 — Bug-test fixes + improvements
+- Bug fixes: previous result no longer shows through the next test; stale peak cleared; IPv6 host lookup works (compressed forms), NXDOMAIN/private IPs get honest errors instead of fake success, AAAA fallback; history header wraps on phones (Export/Clear reachable); share/PNG failures show a real error (no fake "+0 ms"); corrupt-history hardening; honest suggestions/verdicts (upload-aware grade); OSM attribution; real online/offline badge; creator page no scroll-jump; privacy text corrected; favicon + PWA manifest added.
+- Improvements: live Ping → Download → Upload phase steps, count-up final number + ring completion glow (reduced-motion safe), plain-language verdict line, history best/average stats, R key to re-run, aria-live/progressbar/aria-pressed, safe-area bottom nav.
+
 ## ✨ v2.1.1 — Start button above the fold
 
 Start/Stop and Quick/Full now sit immediately under the speedometer ring (visible without scrolling on desktop and phone), stat/network cards moved below; switching tabs retains the full last result and mode; gauge shows plain "Finished" after a test; Leaflet zoom controls are dark glass.

@@ -180,3 +180,9 @@ body {
   background: rgba(10,15,38,.65) !important; color: #94a3b8 !important;
 }
 .leaflet-control-attribution a { color: #67e8f9 !important; }
+
+/* v2.2: completion glow pulse (reduced-motion block above neutralises it) */
+@keyframes ringComplete { 0%{filter:drop-shadow(0 0 26px rgba(139,92,246,.55))} 40%{filter:drop-shadow(0 0 52px rgba(236,72,153,.85))} 100%{filter:drop-shadow(0 0 26px rgba(139,92,246,.55))} }
+.ring-complete { animation: ringComplete 1.1s ease-out 1; }
+/* slate-500 small text was ~4.1:1 on the aurora bg — lift to slate-400 tone */
+.text-slate-500 { color: #94a3b8 !important; }

@@ -137,8 +137,8 @@ check('ringRatio from real speed only (idle/invalid = empty ring)', () => {
   approx(ringRatio(500), 1); assert.equal(ringRatio(5000), 1);
   assert.ok(ringRatio(30) > ringRatio(20));
 });
-check('v2.1 aurora redesign: tokens, controls, no fake values', async () => {
-  const fs = await import('node:fs');
+check('v2.1 aurora redesign: tokens, controls, no fake values', () => {
+  const fs = require_fs();
   const read = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
   const css = read('src/index.css'), app = read('src/App.tsx'),
         view = read('src/components/SpeedTestView.tsx'),
@@ -150,7 +150,7 @@ check('v2.1 aurora redesign: tokens, controls, no fake values', async () => {
   assert.ok(meter.includes('ringRatio(safeSpeed') && meter.includes('auroraGrad'));
   for (const id of ['btn-speedtest-toggle','btn-mode-','btn-share-result','btn-download-card','btn-refresh-network'])
     assert.ok(view.includes(id), `control missing ${id}`);
-  assert.equal(pkg.version, '2.1.1');
+  assert.equal(pkg.version, '2.2.0');
   assert.ok(app.includes('APP_VERSION_LABEL'));
   assert.ok(!/Math\.random/.test(css + app + view + meter));
   assert.ok(!view.includes('248') && !meter.includes('248')); // prototype sample not shipped
@@ -181,4 +181,50 @@ check('v2.1.1 layout: Start above stats, Finished label, tab retention, dark zoo
   assert.ok(view.includes('latestResult?.dataUsedMB'));
   assert.ok(css.includes('.leaflet-bar a') && css.includes('rgba(10,15,38,.82)'));
 });
-console.log(`\n${passed} tests passed (incl. v2.1.1 layout regressions)`);
+
+
+// --- v2.2.0 bug-test + improvements regressions ---
+import { verdictLine } from '../src/utils/speedMath.ts';
+import { evaluateCapabilities } from '../src/utils/suggestions.ts';
+import { shareText } from '../src/utils/shareResult.ts';
+check('v2.2 upload-aware grade + honest verdict', () => {
+  assert.equal(overallGrade({ downloadMbps: 150, uploadMbps: 0.1, pingMs: 10, jitterMs: 2, lossPct: 0, bufferbloatDeltaMs: 3 }), 'D');
+  assert.equal(overallGrade({ downloadMbps: 150, uploadMbps: 50, pingMs: 10, jitterMs: 2, lossPct: 0, bufferbloatDeltaMs: 3 }), 'A+');
+  assert.ok(verdictLine({ downloadMbps: 2, uploadMbps: 0.5, pingMs: 200 }).includes('lag'));
+  assert.ok(!verdictLine({ downloadMbps: 2, uploadMbps: 0.5, pingMs: 200 }).includes('4K'));
+  assert.ok(verdictLine({ downloadMbps: 200, uploadMbps: 50, pingMs: 10 }).includes('4K'));
+  const slow = evaluateCapabilities(0.5, 200);
+  assert.ok(slow.capabilities.every(c => c.status === 'insufficient' || c.id === 'competitive-gaming'));
+  assert.ok(!JSON.stringify(slow).includes('Crystal clear') && !JSON.stringify(slow).includes('Zero jitter'));
+});
+check('v2.2 private IP detection', () => {
+  const src = require_fs().readFileSync(new URL('../src/utils/networkUtils.ts', import.meta.url), 'utf8');
+  const isPrivateIp = eval(src.match(/export const isPrivateIp = ([\s\S]*?\n};)/)[1].replace(/: string/g,'').replace(/: boolean/g,'').replace(/;$/,''));
+  for (const ip of ['192.168.1.1','10.0.0.5','172.16.0.1','127.0.0.1','::1','fe80::1']) assert.ok(isPrivateIp(ip), ip);
+  for (const ip of ['8.8.8.8','1.1.1.1','2606:4700:4700::1111']) assert.ok(!isPrivateIp(ip), ip);
+});
+check('v2.2 sanitize extremes + share no fake zero', () => {
+  const clean = sanitizeHistory([
+    { id:'x_2', timestamp:1e20, ping:10, jitter:999999, downloadSpeed:5, uploadSpeed:5, packetLoss:9999, bufferbloatGrade:'A', bufferbloatDelta:null },
+    { id:'x', timestamp:1700000000000, ping:10, downloadSpeed:5, uploadSpeed:5 },
+    { id:'x', timestamp:1700000000000, ping:10, downloadSpeed:5, uploadSpeed:5 },
+  ]);
+  assert.equal(new Set(clean.map(c=>c.id)).size, 3);
+  assert.equal(clean[0].timestamp, 0); assert.equal(clean[0].packetLoss, 100);
+  assert.equal(clean[0].bufferbloatGrade, null);
+  const txt = shareText({ ...clean[0], dateStr:'d', grade:'F', isp:'', bufferbloatGrade:'A', bufferbloatDelta:null });
+  assert.ok(!txt.includes('+0 ms'));
+});
+check('v2.2 UI: phase steps below start, prev gating, stats, manifest', () => {
+  const fs = require_fs(); const read=(f)=>fs.readFileSync(new URL(`../${f}`,import.meta.url),'utf8');
+  const view=read('src/components/SpeedTestView.tsx'), hist=read('src/components/HistorySuggestionsView.tsx');
+  assert.ok(view.indexOf('btn-speedtest-toggle') < view.indexOf('Phase steps'));
+  assert.ok(view.includes('const prev = !isTesting ? latestResult : null'));
+  assert.ok(view.includes("aria-current={state === 'active' ? 'step'") && view.includes('role="progressbar"'));
+  assert.ok(view.includes("e.code === 'KeyR'") && view.includes('verdictLine('));
+  assert.ok(hist.includes('Best download') && hist.includes('flex-wrap'));
+  assert.ok(read('index.html').includes('manifest.webmanifest'));
+  assert.ok(read('src/utils/networkUtils.ts').includes('NXDOMAIN'));
+  assert.ok(!/Math\.random/.test(view+hist));
+});
+console.log(`\n${passed} tests passed (incl. v2.2.0 regressions)`);

@@ -37,7 +37,7 @@ export const PrivacyPageView: React.FC<PrivacyPageViewProps> = ({ onNavigateToTa
           </div>
         </div>
         <p className="text-xs sm:text-sm text-slate-300 mt-3 leading-relaxed max-w-2xl">
-          NetPulse is designed from the ground up as a zero-telemetry Single Page Application (SPA). We operate without any tracking databases, user cookies, or advertising trackers.
+          NetPulse is designed from the ground up as a Single Page Application (SPA) with no accounts, no advertising trackers and no tracking database of our own. Like any website, the third-party services listed below see your IP address when your browser contacts them.
         </p>
       </div>
 
@@ -69,7 +69,7 @@ export const PrivacyPageView: React.FC<PrivacyPageViewProps> = ({ onNavigateToTa
           </div>
           <div className="font-bold text-slate-100 text-sm">Open Public APIs</div>
           <p className="text-xs text-slate-400 leading-relaxed">
-            All IP and geolocation lookups query trusted, public open-source endpoints with zero required personal API keys.
+            IP and geolocation lookups query public endpoints (ipwho.is, ipapi.co, and api.ipify.org as fallback) with no personal API keys; those services receive your IP address.
           </p>
         </div>
       </div>
@@ -94,7 +94,7 @@ export const PrivacyPageView: React.FC<PrivacyPageViewProps> = ({ onNavigateToTa
             <span>2. Data Storage & Ownership</span>
           </h3>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed pl-6">
-            Any speed test logs that you see in the "History & Tips" tab are saved on your local hard drive via the HTML5 Web Storage API. At no point is this data shared. You retain complete control to export this history as a JSON file or wipe it permanently with a single click using the "Clear History" button.
+            Any speed test logs that you see in the "History & Tips" tab are saved on your local hard drive via the HTML5 Web Storage API. At no point is this data shared. You retain complete control to export this history as a JSON file or wipe it permanently using the "Clear" button (with a confirmation step).
           </p>
         </div>
 
@@ -109,7 +109,7 @@ export const PrivacyPageView: React.FC<PrivacyPageViewProps> = ({ onNavigateToTa
           </p>
           <ul className="text-xs text-slate-400 list-disc list-inside space-y-1 pl-6 pt-1">
             <li><strong className="text-slate-200">ipwho.is & ipapi.co:</strong> Provides public IP, ISP organization, and approximate country/city data.</li>
-            <li><strong className="text-slate-200">Cloudflare 1.1.1.1 (DNS over HTTPS):</strong> Resolves hostnames securely without leaking queries to third parties.</li>
+            <li><strong className="text-slate-200">Cloudflare 1.1.1.1 (DNS over HTTPS):</strong> Resolves hostnames over HTTPS; Cloudflare receives the hostname you look up.</li>
             <li><strong className="text-slate-200">OpenStreetMap & Leaflet:</strong> Delivers interactive open-source map tiles.</li>
           </ul>
         </div>

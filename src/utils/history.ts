@@ -7,8 +7,9 @@ function num(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
 }
 function str(v: unknown, fallback = ''): string {
-  return typeof v === 'string' ? v : fallback;
+  return typeof v === 'string' ? v.slice(0, 200) : fallback;
 }
+const clamp = (v: number | null, max: number) => (v === null ? null : Math.min(v, max));
 
 /**
  * Validate history loaded from localStorage. Corrupt, partial, or
@@ -27,9 +28,10 @@ export function sanitizeHistory(raw: unknown): SpeedTestResult[] {
     const uploadSpeed = num(r.uploadSpeed);
     const ping = num(r.ping);
     if (downloadSpeed === null || uploadSpeed === null || ping === null) continue;
-    const timestamp = num(r.timestamp) ?? 0;
+    const rawTs = num(r.timestamp) ?? 0;
+    const timestamp = rawTs > 0 && rawTs < 4102444800000 ? rawTs : 0; // < year 2100; 1e20 crashed Date
     let id = str(r.id) || `restored_${timestamp}_${out.length}`;
-    if (seenIds.has(id)) id = `${id}_${out.length}`;
+    while (seenIds.has(id)) id = `${id}_${out.length}`;
     seenIds.add(id);
     const grade = GRADES.includes(r.grade as string)
       ? (r.grade as SpeedTestResult['grade'])
@@ -39,7 +41,7 @@ export function sanitizeHistory(raw: unknown): SpeedTestResult[] {
       timestamp,
       dateStr: str(r.dateStr) || (timestamp ? new Date(timestamp).toLocaleString() : 'Unknown date'),
       ping: Math.round(ping),
-      jitter: num(r.jitter) ?? 0,
+      jitter: clamp(num(r.jitter), 10000) ?? 0,
       downloadSpeed,
       uploadSpeed,
       serverName: str(r.serverName, 'Unknown server'),
@@ -48,13 +50,14 @@ export function sanitizeHistory(raw: unknown): SpeedTestResult[] {
       isp: str(r.isp),
       grade,
       mode: r.mode === 'quick' || r.mode === 'full' ? r.mode : undefined,
-      packetLoss: num(r.packetLoss) ?? undefined,
-      loadedPingDownload: num(r.loadedPingDownload),
-      loadedPingUpload: num(r.loadedPingUpload),
-      bufferbloatDelta: num(r.bufferbloatDelta),
-      bufferbloatGrade: BLOAT.includes(r.bufferbloatGrade as string)
-        ? (r.bufferbloatGrade as SpeedTestResult['bufferbloatGrade'])
-        : null,
+      packetLoss: clamp(num(r.packetLoss), 100) ?? undefined,
+      loadedPingDownload: clamp(num(r.loadedPingDownload), 60000),
+      loadedPingUpload: clamp(num(r.loadedPingUpload), 60000),
+      bufferbloatDelta: clamp(num(r.bufferbloatDelta), 60000),
+      bufferbloatGrade:
+        BLOAT.includes(r.bufferbloatGrade as string) && num(r.bufferbloatDelta) !== null
+          ? (r.bufferbloatGrade as SpeedTestResult['bufferbloatGrade'])
+          : null,
       colo: str(r.colo) || undefined,
       bytesDownloaded: num(r.bytesDownloaded) ?? undefined,
       bytesUploaded: num(r.bytesUploaded) ?? undefined,

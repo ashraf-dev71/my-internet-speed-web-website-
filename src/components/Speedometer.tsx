@@ -26,14 +26,29 @@ export const Speedometer: React.FC<SpeedometerProps> = ({
   const safePeak = Number.isFinite(peakSpeed) && peakSpeed > 0 ? peakSpeed : 0;
 
   useEffect(() => {
-    if (stage === 'idle') {
-      setInternalPeak(0);
+    if (stage === 'idle' || stage === 'ping') {
+      setInternalPeak(0); // new test: never show previous test's peak
     } else if (safeSpeed > internalPeak) {
       setInternalPeak(safeSpeed);
     }
   }, [safeSpeed, stage, internalPeak]);
 
   const effectivePeak = safePeak > 0 ? safePeak : internalPeak;
+  // Count-up to the exact final value on completion (reduced-motion: instant).
+  const [displaySpeed, setDisplaySpeed] = useState(0);
+  useEffect(() => {
+    if (stage !== 'completed' || safeSpeed <= 0) { setDisplaySpeed(safeSpeed); return; }
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { setDisplaySpeed(safeSpeed); return; }
+    let raf = 0; const t0 = performance.now(); const from = safeSpeed * 0.35;
+    const step = (t: number) => {
+      const k = Math.min(1, (t - t0) / 700);
+      setDisplaySpeed(from + (safeSpeed - from) * (1 - Math.pow(1 - k, 3)));
+      if (k < 1) raf = requestAnimationFrame(step); else setDisplaySpeed(safeSpeed);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [stage, safeSpeed]);
+  const shownSpeed = stage === 'completed' ? displaySpeed : safeSpeed;
 
   // Ring fill from the REAL measured speed only (idle = empty ring).
   const sweepRatio = useMemo(() => ringRatio(safeSpeed, maxScale), [safeSpeed, maxScale]);
@@ -136,7 +151,7 @@ export const Speedometer: React.FC<SpeedometerProps> = ({
       )}
 
       {/* Main Circular Speed Hub */}
-      <div className="ring-glow relative w-[min(72vw,280px)] h-[min(72vw,280px)] sm:w-[320px] sm:h-[320px] aspect-square flex items-center justify-center">
+      <div className={`${stage === 'completed' ? 'ring-complete ' : ''}ring-glow relative w-[min(72vw,280px)] h-[min(72vw,280px)] sm:w-[320px] sm:h-[320px] aspect-square flex items-center justify-center`}>
 
         {/* Soft Ambient Dynamic Glow */}
         <div
@@ -148,7 +163,7 @@ export const Speedometer: React.FC<SpeedometerProps> = ({
         <div className="absolute inset-4 sm:inset-5 rounded-full border border-white/[0.05] pointer-events-none" />
 
         {/* SVG Dial Arc */}
-        <svg
+        <svg aria-hidden="true"
           className="w-full h-full pointer-events-none"
           viewBox="0 0 360 360"
         >
@@ -289,7 +304,7 @@ export const Speedometer: React.FC<SpeedometerProps> = ({
           {/* Huge Clean Speed Number */}
           <div className="flex items-baseline justify-center tracking-tight font-extrabold text-white font-num leading-none my-1">
             <span className="text-6xl sm:text-7xl drop-shadow-sm">
-              {safeSpeed > 0 ? (safeSpeed >= 100 ? safeSpeed.toFixed(0) : safeSpeed.toFixed(1)) : '0'}
+              {shownSpeed > 0 ? (shownSpeed >= 100 ? shownSpeed.toFixed(0) : shownSpeed.toFixed(1)) : '0'}
             </span>
           </div>
 

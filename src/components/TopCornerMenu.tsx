@@ -18,14 +18,16 @@ export const TopCornerMenu: React.FC<TopCornerMenuProps> = ({ onNavigateToTab, a
         setIsOpen(false);
       }
     };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setIsOpen(false); };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', handleClickOutside); document.removeEventListener('keydown', onKey); };
   }, []);
 
   const handleSelect = (tab: ActiveTab) => {
     onNavigateToTab(tab);
     setIsOpen(false);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   };
 
   return (
@@ -34,7 +36,7 @@ export const TopCornerMenu: React.FC<TopCornerMenuProps> = ({ onNavigateToTab, a
       <button
         id="btn-top-menu"
         onClick={() => setIsOpen(!isOpen)}
-        aria-label="Toggle Navigation Menu"
+        aria-label="Toggle Navigation Menu" aria-expanded={isOpen} aria-haspopup="true"
         className="p-2.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-300 hover:text-cyan-400 border border-slate-800 shadow-sm transition-all duration-300"
       >
         {isOpen ? <X className="w-5 h-5 text-cyan-400" /> : <Menu className="w-5 h-5" />}

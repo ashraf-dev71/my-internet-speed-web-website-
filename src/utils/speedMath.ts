@@ -134,6 +134,7 @@ export function bufferbloatVerdict(grade: BufferbloatGrade): string {
  */
 export function overallGrade(input: {
   downloadMbps: number;
+  uploadMbps?: number;
   pingMs: number;
   jitterMs: number;
   lossPct: number;
@@ -142,6 +143,7 @@ export function overallGrade(input: {
   const tiers: OverallGrade[] = ['F', 'D', 'C', 'B', 'A', 'A+'];
   input = {
     downloadMbps: finite(input.downloadMbps),
+    uploadMbps: input.uploadMbps === undefined ? undefined : finite(input.uploadMbps),
     pingMs: finite(input.pingMs),
     jitterMs: finite(input.jitterMs),
     lossPct: finite(input.lossPct),
@@ -163,6 +165,13 @@ export function overallGrade(input: {
   else if (input.pingMs > 60) idx = Math.min(idx, 3);
   else if (input.pingMs > 35) idx = Math.min(idx, 4);
 
+  // Upload caps: 100 down / 0.1 up is not an A+ connection.
+  if (input.uploadMbps !== undefined) {
+    if (input.uploadMbps < 1) idx = Math.min(idx, 1);
+    else if (input.uploadMbps < 3) idx = Math.min(idx, 2);
+    else if (input.uploadMbps < 10) idx = Math.min(idx, 3);
+    else if (input.uploadMbps < 20) idx = Math.min(idx, 4);
+  }
   if (input.jitterMs > 30) idx -= 1;
   if (input.lossPct >= 5) idx -= 1;
   if (input.bufferbloatDeltaMs !== null && input.bufferbloatDeltaMs > 60) idx -= 1;
@@ -188,4 +197,30 @@ export function ringRatio(speedMbps: number, maxScale = 500): number {
   if (speedMbps <= 250) return 0.67 + ((speedMbps - 100) / 150) * 0.2;
   const scale = Number.isFinite(maxScale) && maxScale > 250 ? maxScale : 500;
   return Math.min(1, 0.87 + ((speedMbps - 250) / (scale - 250)) * 0.13);
+}
+
+/**
+ * Plain-language verdict from REAL measured values only.
+ * Honest thresholds; bad ping/loss/bufferbloat downgrade the claim.
+ */
+export function verdictLine(input: {
+  downloadMbps: number; uploadMbps: number; pingMs: number;
+  jitterMs?: number; lossPct?: number; bufferbloatGrade?: BufferbloatGrade | null;
+}): string {
+  const d = finite(input.downloadMbps), u = finite(input.uploadMbps), ping = finite(input.pingMs);
+  const loss = finite(input.lossPct ?? 0);
+  let base: string;
+  if (d >= 100 && u >= 20) base = 'Excellent for 4K streaming, big downloads and video calls.';
+  else if (d >= 50 && u >= 10) base = 'Great for 4K streaming on one screen and smooth video calls.';
+  else if (d >= 25 && u >= 5) base = 'Good for 4K on one screen or HD on a few devices.';
+  else if (d >= 10 && u >= 2) base = 'Fine for HD streaming, browsing and video calls.';
+  else if (d >= 4) base = 'Basic connection — SD/HD video and browsing; uploads will feel slow.';
+  else base = 'Slow connection — browsing and messaging; video may buffer.';
+  const notes: string[] = [];
+  if (ping > 100) notes.push(`ping is high (${Math.round(ping)} ms), so competitive gaming will lag`);
+  else if (ping <= 35 && d >= 10) notes.push('ping is low enough for competitive gaming');
+  if (loss >= 2) notes.push(`packet loss ${loss}% can cause stutter`);
+  if (input.bufferbloatGrade === 'D' || input.bufferbloatGrade === 'F')
+    notes.push('bufferbloat means lag spikes while others download');
+  return notes.length ? `${base} Note: ${notes.join('; ')}.` : base;
 }
