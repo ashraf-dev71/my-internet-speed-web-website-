@@ -297,6 +297,13 @@ export const SpeedTestView: React.FC<SpeedTestViewProps> = ({
             return '';
           })()}
         </p>
+        <button
+          id="btn-open-data-burner"
+          onClick={() => onNavigateToTab('data-burner')}
+          className="min-h-[40px] px-4 py-2 rounded-full text-xs font-bold text-orange-100 border border-orange-400/40 bg-orange-500/10 hover:bg-orange-500/20 active:scale-95 transition-all flex items-center gap-1.5"
+        >
+          🔥 Data Burner — burn expiring data
+        </button>
         <span className="text-xs text-slate-500 flex items-center gap-1.5">
           Press <kbd className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.08] text-[10px] text-slate-300 font-mono">Space</kbd> to {isTesting ? 'stop' : 'start'} · <kbd className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.08] text-[10px] text-slate-300 font-mono">R</kbd> to re-run
         </span>

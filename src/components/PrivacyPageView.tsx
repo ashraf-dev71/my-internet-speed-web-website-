@@ -94,7 +94,7 @@ export const PrivacyPageView: React.FC<PrivacyPageViewProps> = ({ onNavigateToTa
             <span>2. Data Storage & Ownership</span>
           </h3>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed pl-6">
-            Any speed test logs that you see in the "History & Tips" tab are saved on your local hard drive via the HTML5 Web Storage API. At no point is this data shared. You retain complete control to export this history as a JSON file or wipe it permanently using the "Clear" button (with a confirmation step).
+            Any speed test logs that you see in the "History & Tips" tab, and any Data Burner history, are saved on your local hard drive via the HTML5 Web Storage API. Burned test bytes themselves are counted and discarded, never stored. At no point is this data shared. You retain complete control to export this history as a JSON file or wipe it permanently using the "Clear" button (with a confirmation step).
           </p>
         </div>
 
@@ -110,6 +110,7 @@ export const PrivacyPageView: React.FC<PrivacyPageViewProps> = ({ onNavigateToTa
           <ul className="text-xs text-slate-400 list-disc list-inside space-y-1 pl-6 pt-1">
             <li><strong className="text-slate-200">ipwho.is & ipapi.co:</strong> Provides public IP, ISP organization, and approximate country/city data.</li>
             <li><strong className="text-slate-200">Cloudflare 1.1.1.1 (DNS over HTTPS):</strong> Resolves hostnames over HTTPS; Cloudflare receives the hostname you look up.</li>
+            <li><strong className="text-slate-200">Cloudflare speed endpoints:</strong> The speed test and Data Burner transfer test bytes to/from speed.cloudflare.com; Cloudflare sees your IP address and the amount transferred.</li>
             <li><strong className="text-slate-200">OpenStreetMap & Leaflet:</strong> Delivers interactive open-source map tiles.</li>
           </ul>
         </div>

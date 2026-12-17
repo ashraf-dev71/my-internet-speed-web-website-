@@ -98,4 +98,4 @@ export interface DeviceDiagnostics {
   userAgent: string;
 }
 
-export type ActiveTab = 'speedtest' | 'history' | 'hostchecker' | 'creator' | 'privacy' | 'github-guide';
+export type ActiveTab = 'speedtest' | 'history' | 'hostchecker' | 'creator' | 'privacy' | 'github-guide' | 'data-burner';

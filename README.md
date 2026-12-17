@@ -10,6 +10,13 @@
 
 ---
 
+## ✨ v2.3.0 — Data Burner page
+
+- New separate page **#/data-burner** (bottom-nav **Burner**, top menu, and a button on the speed-test page): burn a chosen amount of expiring data through Cloudflare's speed endpoints — target presets 100 MB–10 GB + custom (0.1 MB–50 GB, 1 MB = 1,000,000 bytes), Download / Upload / Both modes, 1/2/4/8 parallel connections.
+- Real byte counting only: download chunks are counted from the stream and discarded (nothing stored); upload chunks count only after the server acknowledges them. Claim-based target stop keeps overshoot to at most an in-flight chunk, and the final burned amount is the actual counted total.
+- Live progress ring, real rolling speed, elapsed/ETA, pause/resume/stop, explicit billing-warning confirm before every burn, Data Saver / mobile-data detection, screen Wake Lock while burning, optional sound/vibrate on finish, and local burn history (`netpulse_burn_history_v1`).
+- Honest limits: operator metering can differ slightly (overhead/rounding); on Wi-Fi it burns Wi-Fi data; background tabs may throttle. English UI. Existing speed test, host checker, history and all storage keys unchanged.
+
 ## ✨ v2.2.1 — Host checker stale-result fix
 - A new Host & IP lookup now clears the previous result panels and map pin immediately; on error (e.g. NXDOMAIN) only the honest error shows — no stale data from the last host, and the default own-network panel no longer refills after a search.
 - Live at https://net-pulse.ashraf-dev71.tech/ (redeploy trigger after a transient GitHub Pages deploy failure).
@@ -36,6 +43,7 @@ Dark neon aurora theme (cyan → violet → pink), glowing conic speedometer rin
 - 🗺️ **Interactive Leaflet.js Host Checker**: Query any domain or IPv4/IPv6 with dark-mode OpenStreetMap interactive pin and radius visualization.
 - 📊 **Local Test History & Analysis**: Persisted test history stored locally in browser with JSON export and instant connection tier grading (Gaming, 4K Streaming, Video Conferences).
 - 📡 **Live Telemetry & Audio Feedback**: Real-time test activity stream with optional browser audio cues during download and upload measurements.
+- 🔥 **Data Burner (v2.3.0)**: dedicated `#/data-burner` page to burn expiring mobile data (download/upload/both, byte-counted, auto-stop at target, billing warning first).
 - 💻 **Dedicated Full Pages**: No clipping popups! Dedicated full page views for Creator Terminal, Privacy & Disclaimer, and GitHub Pages Deployment Guide.
 - 🚀 **100% Client-Side & GitHub Pages Ready**: Zero backend requirements, relative base paths (`base: './'`), automated CI/CD workflow included, and zero mixed-content warnings.
 

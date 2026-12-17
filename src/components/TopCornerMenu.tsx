@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Menu, X, User, Shield, FileCode, ChevronRight } from 'lucide-react';
+import { Menu, X, User, Shield, FileCode, ChevronRight, Flame } from 'lucide-react';
 import { ActiveTab } from '../types';
 
 interface TopCornerMenuProps {
@@ -55,6 +55,28 @@ export const TopCornerMenu: React.FC<TopCornerMenuProps> = ({ onNavigateToTab, a
           </div>
 
           <div className="py-1 space-y-1">
+            {/* Data Burner Page Link */}
+            <button
+              id="menu-item-data-burner"
+              onClick={() => handleSelect('data-burner')}
+              className={`w-full px-3 py-2.5 text-left rounded-xl text-xs font-semibold flex items-center justify-between transition-colors ${
+                activeTab === 'data-burner'
+                  ? 'bg-orange-500/10 text-orange-300 border border-orange-500/20'
+                  : 'text-slate-200 hover:text-orange-300 hover:bg-slate-800/80'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="p-1.5 rounded-lg bg-orange-500/10 text-orange-400 shrink-0">
+                  <Flame className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="leading-tight">Data Burner</div>
+                  <div className="text-[10px] text-slate-400 font-normal truncate">Burn expiring mobile data</div>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+            </button>
+
             {/* 1. Creator Information Page Link */}
             <button
               id="menu-item-creator"

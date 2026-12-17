@@ -150,7 +150,7 @@ check('v2.1 aurora redesign: tokens, controls, no fake values', () => {
   assert.ok(meter.includes('ringRatio(safeSpeed') && meter.includes('auroraGrad'));
   for (const id of ['btn-speedtest-toggle','btn-mode-','btn-share-result','btn-download-card','btn-refresh-network'])
     assert.ok(view.includes(id), `control missing ${id}`);
-  assert.equal(pkg.version, '2.2.1');
+  assert.equal(pkg.version, '2.3.0');
   assert.ok(app.includes('APP_VERSION_LABEL'));
   assert.ok(!/Math\.random/.test(css + app + view + meter));
   assert.ok(!view.includes('248') && !meter.includes('248')); // prototype sample not shipped
@@ -236,6 +236,28 @@ check('v2.2.1 host checker clears stale result on new lookup/error', () => {
   const err = host.slice(host.indexOf('} catch'), host.indexOf('} finally'));
   assert.ok(err.includes('setLookupResult(null)') && err.includes('setError('), 'clears on error');
   assert.ok(host.includes('!hasSearchedRef.current'), 'default panel does not refill after search');
-  assert.equal(JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version, '2.2.1');
+  assert.equal(JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version, '2.3.0');
 });
-console.log(`\n${passed} tests passed (incl. v2.2.1 regressions)`);
+
+check('v2.3.0 data burner page wiring (route/nav/pills/confirm/english)', () => {
+  const fs = require_fs(); const read=(f)=>fs.readFileSync(new URL(`../${f}`,import.meta.url),'utf8');
+  const app=read('src/App.tsx'), burner=read('src/components/DataBurnerView.tsx');
+  const nav=read('src/components/StickyBottomNav.tsx'), view=read('src/components/SpeedTestView.tsx');
+  assert.ok(app.includes("'data-burner'") && app.includes('DataBurnerView') && app.includes('hashchange'));
+  assert.ok(nav.includes("'data-burner'") && nav.includes('Burner'));
+  assert.ok(view.includes('btn-open-data-burner'));
+  // Start action before progress ring/history (above-fold order)
+  assert.ok(burner.indexOf('btn-burn-start') < burner.indexOf('Burn progress'));
+  assert.ok(burner.indexOf('btn-burn-start') < burner.indexOf('Burn history'));
+  // Pill strips cannot overlap on phones
+  assert.ok(burner.includes('flex-none shrink-0 whitespace-nowrap'));
+  assert.ok(burner.includes('overflow-x-auto'));
+  // Confirm before burning + billing warning + wake lock + history key
+  assert.ok(burner.includes('btn-burn-confirm') && burner.includes('Only use on free or expiring data'));
+  assert.ok(burner.includes('wakeLock') && burner.includes('BURN_HISTORY_KEY'));
+  // English only on the new page
+  assert.ok(!/[\u0980-\u09FF]/.test(burner), 'no Bangla UI strings');
+  // Existing history key untouched
+  assert.ok(app.includes('speedtest_network_history_v1'));
+});
+console.log(`\n${passed} tests passed (incl. v2.3.0 regressions)`);

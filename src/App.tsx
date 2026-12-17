@@ -14,6 +14,7 @@ import { StickyBottomNav } from './components/StickyBottomNav';
 import { TopCornerMenu } from './components/TopCornerMenu';
 import { PrivacyPageView } from './components/PrivacyPageView';
 import { GitHubGuidePageView } from './components/GitHubGuidePageView';
+import { DataBurnerView } from './components/DataBurnerView';
 import { APP_VERSION_LABEL } from './version';
 
 const STORAGE_KEY = 'speedtest_network_history_v1';
@@ -45,8 +46,36 @@ class ErrorBoundary extends React.Component<
   }
 }
 
+const tabFromHash = (): ActiveTab =>
+  window.location.hash.replace(/^#\/?/, '') === 'data-burner' ? 'data-burner' : 'speedtest';
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('speedtest');
+  const [activeTab, setActiveTabState] = useState<ActiveTab>(() =>
+    typeof window !== 'undefined' ? tabFromHash() : 'speedtest'
+  );
+  const [burnerVisited, setBurnerVisited] = useState(activeTab === 'data-burner');
+
+  // Data Burner is a deep-linkable page (#/data-burner); other tabs
+  // keep the plain URL. Browser back/forward stays in sync.
+  const setActiveTab = (tab: ActiveTab) => {
+    setActiveTabState(tab);
+    if (tab === 'data-burner') {
+      setBurnerVisited(true);
+      if (window.location.hash !== '#/data-burner') window.location.hash = '/data-burner';
+    } else if (window.location.hash.replace(/^#\/?/, '') === 'data-burner') {
+      window.history.pushState(null, '', window.location.pathname + window.location.search);
+    }
+  };
+
+  useEffect(() => {
+    const onHash = () => {
+      const tab = tabFromHash();
+      setActiveTabState(tab);
+      if (tab === 'data-burner') setBurnerVisited(true);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
   const [userNetwork, setUserNetwork] = useState<UserNetworkInfo | null>(null);
   const [history, setHistory] = useState<SpeedTestResult[]>([]);
   const [latestResult, setLatestResult] = useState<SpeedTestResult | null>(null);
@@ -169,6 +198,12 @@ export default function App() {
             isActive={activeTab === 'speedtest'}
           />
         </div>
+
+        {burnerVisited && (
+          <div className={activeTab === 'data-burner' ? 'animate-fadeIn' : 'hidden'} aria-hidden={activeTab !== 'data-burner'}>
+            <DataBurnerView onBack={() => setActiveTab('speedtest')} isActive={activeTab === 'data-burner'} />
+          </div>
+        )}
 
         {activeTab === 'history' && (
           <div className="animate-fadeIn">
