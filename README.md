@@ -12,6 +12,7 @@
 
 ## ✨ v2.2.1 — Host checker stale-result fix
 - A new Host & IP lookup now clears the previous result panels and map pin immediately; on error (e.g. NXDOMAIN) only the honest error shows — no stale data from the last host, and the default own-network panel no longer refills after a search.
+- Live at https://net-pulse.ashraf-dev71.tech/ (redeploy trigger after a transient GitHub Pages deploy failure).
 
 ## ✨ v2.2.0 — Bug-test fixes + improvements
 - Bug fixes: previous result no longer shows through the next test; stale peak cleared; IPv6 host lookup works (compressed forms), NXDOMAIN/private IPs get honest errors instead of fake success, AAAA fallback; history header wraps on phones (Export/Clear reachable); share/PNG failures show a real error (no fake "+0 ms"); corrupt-history hardening; honest suggestions/verdicts (upload-aware grade); OSM attribution; real online/offline badge; creator page no scroll-jump; privacy text corrected; favicon + PWA manifest added.
