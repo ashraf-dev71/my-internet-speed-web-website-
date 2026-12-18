@@ -150,7 +150,7 @@ check('v2.1 aurora redesign: tokens, controls, no fake values', () => {
   assert.ok(meter.includes('ringRatio(safeSpeed') && meter.includes('auroraGrad'));
   for (const id of ['btn-speedtest-toggle','btn-mode-','btn-share-result','btn-download-card','btn-refresh-network'])
     assert.ok(view.includes(id), `control missing ${id}`);
-  assert.equal(pkg.version, '2.3.0');
+  assert.equal(pkg.version, '2.3.1');
   assert.ok(app.includes('APP_VERSION_LABEL'));
   assert.ok(!/Math\.random/.test(css + app + view + meter));
   assert.ok(!view.includes('248') && !meter.includes('248')); // prototype sample not shipped
@@ -236,7 +236,7 @@ check('v2.2.1 host checker clears stale result on new lookup/error', () => {
   const err = host.slice(host.indexOf('} catch'), host.indexOf('} finally'));
   assert.ok(err.includes('setLookupResult(null)') && err.includes('setError('), 'clears on error');
   assert.ok(host.includes('!hasSearchedRef.current'), 'default panel does not refill after search');
-  assert.equal(JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version, '2.3.0');
+  assert.equal(JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version, '2.3.1');
 });
 
 check('v2.3.0 data burner page wiring (route/nav/pills/confirm/english)', () => {
@@ -251,7 +251,14 @@ check('v2.3.0 data burner page wiring (route/nav/pills/confirm/english)', () => 
   assert.ok(burner.indexOf('btn-burn-start') < burner.indexOf('Burn history'));
   // Pill strips cannot overlap on phones
   assert.ok(burner.includes('flex-none shrink-0 whitespace-nowrap'));
-  assert.ok(burner.includes('overflow-x-auto'));
+  // v2.3.1: primary-choice strips wrap (all presets incl. Custom visible, no clipped scroll)
+  assert.equal((burner.match(/flex flex-wrap gap-2/g)||[]).length, 3);
+  assert.ok(!burner.includes('overflow-x-auto'), 'no clipped pill strips');
+  // v2.3.1: confirm modal clamped to viewport, body scrolls, actions always visible
+  assert.ok(burner.includes('max-h-[calc(100dvh-1.5rem)]') && burner.includes('flex-col overflow-hidden'));
+  assert.ok(burner.includes('min-h-0 overflow-y-auto'));
+  assert.ok(burner.includes('flex flex-none flex-wrap gap-2 border-t'));
+  assert.ok(burner.indexOf('btn-burn-confirm') > burner.indexOf('flex flex-none flex-wrap gap-2 border-t'));
   // Confirm before burning + billing warning + wake lock + history key
   assert.ok(burner.includes('btn-burn-confirm') && burner.includes('Only use on free or expiring data'));
   assert.ok(burner.includes('wakeLock') && burner.includes('BURN_HISTORY_KEY'));
@@ -260,4 +267,4 @@ check('v2.3.0 data burner page wiring (route/nav/pills/confirm/english)', () => 
   // Existing history key untouched
   assert.ok(app.includes('speedtest_network_history_v1'));
 });
-console.log(`\n${passed} tests passed (incl. v2.3.0 regressions)`);
+console.log(`\n${passed} tests passed (incl. v2.3.1 regressions)`);

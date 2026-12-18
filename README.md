@@ -10,6 +10,11 @@
 
 ---
 
+## ✨ v2.3.1 — Data Burner phone layout fixes
+
+- Target/mode/connection pills now wrap on phones — every preset incl. **Custom…** fully visible, no clipped horizontal scroll.
+- Burn confirm modal is clamped to the viewport with a scrolling body and always-visible Cancel / **Yes, burn it** actions.
+
 ## ✨ v2.3.0 — Data Burner page
 
 - New separate page **#/data-burner** (bottom-nav **Burner**, top menu, and a button on the speed-test page): burn a chosen amount of expiring data through Cloudflare's speed endpoints — target presets 100 MB–10 GB + custom (0.1 MB–50 GB, 1 MB = 1,000,000 bytes), Download / Upload / Both modes, 1/2/4/8 parallel connections.

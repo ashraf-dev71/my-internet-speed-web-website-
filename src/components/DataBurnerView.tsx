@@ -285,7 +285,7 @@ export const DataBurnerView: React.FC<Props> = ({ onBack, isActive }) => {
       {/* Target */}
       <section aria-label="Target amount" className="glass-card p-3 sm:p-4">
         <div className="text-[11px] font-bold tracking-wider text-slate-400 mb-2">TARGET AMOUNT</div>
-        <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1" role="group" aria-label="Target presets">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Target presets">
           {BURN_PRESETS_MB.map((mb) => (
             <button
               key={mb}
@@ -334,7 +334,7 @@ export const DataBurnerView: React.FC<Props> = ({ onBack, isActive }) => {
         <div className="grid sm:grid-cols-2 gap-3 mt-3">
           <div>
             <div className="text-[11px] font-bold tracking-wider text-slate-400 mb-2">MODE</div>
-            <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1" role="group" aria-label="Burn mode">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Burn mode">
               {MODES.map((m) => {
                 const Icon = m.icon;
                 return (
@@ -356,7 +356,7 @@ export const DataBurnerView: React.FC<Props> = ({ onBack, isActive }) => {
           </div>
           <div>
             <div className="text-[11px] font-bold tracking-wider text-slate-400 mb-2">PARALLEL CONNECTIONS</div>
-            <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1" role="group" aria-label="Parallel connections">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Parallel connections">
               {[1, 2, 4, 8].map((n) => (
                 <button
                   key={n}
@@ -594,16 +594,17 @@ export const DataBurnerView: React.FC<Props> = ({ onBack, isActive }) => {
       {/* Confirm modal */}
       {confirmOpen && 'bytes' in target && (
         <div
-          className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
+          className="fixed inset-0 z-[1100] flex items-center justify-center box-border p-3 sm:p-4 bg-black/70 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
           aria-labelledby="burn-confirm-title"
           onClick={() => setConfirmOpen(false)}
         >
           <div
-            className="w-full max-w-[min(26rem,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-3xl border border-orange-400/40 bg-[#0d1230] p-5 shadow-2xl"
+            className="flex w-full min-w-0 max-w-[min(26rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-1.5rem)] flex-col overflow-hidden rounded-3xl border border-orange-400/40 bg-[#0d1230] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
+            <div className="min-h-0 overflow-y-auto p-5 pb-3">
             <h3 id="burn-confirm-title" className="text-lg font-black text-white flex items-center gap-2">
               <Flame className="w-5 h-5 text-orange-400" /> Burn {formatBytes(target.bytes)}?
             </h3>
@@ -615,7 +616,8 @@ export const DataBurnerView: React.FC<Props> = ({ onBack, isActive }) => {
             <p className="text-xs text-orange-200 bg-orange-500/10 border border-orange-400/30 rounded-xl p-2.5 mt-3 leading-relaxed">
               Only continue if this data is free or expiring. If your operator charges for data, you will be billed for roughly this amount.
             </p>
-            <div className="flex gap-2 mt-4 flex-wrap">
+            </div>
+            <div className="flex flex-none flex-wrap gap-2 border-t border-white/[0.08] p-4">
               <button
                 id="btn-burn-confirm"
                 onClick={startBurn}
