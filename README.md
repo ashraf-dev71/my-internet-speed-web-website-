@@ -16,6 +16,7 @@
 - Real byte counting only: download chunks are counted from the stream and discarded (nothing stored); upload chunks count only after the server acknowledges them. Claim-based target stop keeps overshoot to at most an in-flight chunk, and the final burned amount is the actual counted total.
 - Live progress ring, real rolling speed, elapsed/ETA, pause/resume/stop, explicit billing-warning confirm before every burn, Data Saver / mobile-data detection, screen Wake Lock while burning, optional sound/vibrate on finish, and local burn history (`netpulse_burn_history_v1`).
 - Honest limits: operator metering can differ slightly (overhead/rounding); on Wi-Fi it burns Wi-Fi data; background tabs may throttle. English UI. Existing speed test, host checker, history and all storage keys unchanged.
+- Live at https://net-pulse.ashraf-dev71.tech/#/data-burner
 
 ## ✨ v2.2.1 — Host checker stale-result fix
 - A new Host & IP lookup now clears the previous result panels and map pin immediately; on error (e.g. NXDOMAIN) only the honest error shows — no stale data from the last host, and the default own-network panel no longer refills after a search.
