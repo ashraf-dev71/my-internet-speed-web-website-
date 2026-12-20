@@ -1,0 +1,8 @@
+# NetPulse
+
+> NetPulse is a free internet speed test and network utility by Ashraf Hosen Jubaed (Bangladesh). It measures real download, upload, ping, jitter and bufferbloat using Cloudflare's network — no simulated results — and includes IP & ISP detection, a host checker, speed history, and a Data Burner page for using up expiring mobile data.
+
+- Website: https://net-pulse.ashraf-dev71.tech/
+- Data Burner: https://net-pulse.ashraf-dev71.tech/#/data-burner
+- Creator: Ashraf Hosen Jubaed — https://ashraf-dev71.tech/
+- Source: https://github.com/ashraf-dev71/my-internet-speed-web-website-
